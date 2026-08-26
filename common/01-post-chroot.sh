@@ -183,8 +183,14 @@ run systemctl enable sshd.service NetworkManager.service fstrim.timer \
   avahi-daemon.service cups.service bluetooth.service firewalld.service \
   plasmalogin.service
 
-# reflector: run once at boot and keep refreshing periodically via the timer.
+# reflector: run once at boot and refresh daily via the timer.
 run sed -i 's/^#\s*--country/--country/' /etc/xdg/reflector/reflector.conf
+run install -d -m 755 /etc/systemd/system/reflector.timer.d
+cat > /etc/systemd/system/reflector.timer.d/override.conf <<'EOF'
+[Timer]
+OnCalendar=
+OnCalendar=daily
+EOF
 run systemctl enable reflector.service reflector.timer
 
 # mDNS via avahi/nss-mdns instead of systemd-resolved.
