@@ -52,9 +52,9 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules and
   power management options on nvidia) with a single `mkinitcpio -P`.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
-  cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.timer,
-  plus the per-host timesync and power daemon; NVIDIA suspend/resume
-  services on nvidia hosts.
+  cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
+  and reflector.timer, plus the per-host timesync and power daemon; NVIDIA
+  suspend/resume services on nvidia hosts.
 - sudo via a validated `/etc/sudoers.d/` drop-in, user creation with zsh,
   XDG user directories, pam_env XDG base dirs, KDE keyboard and locale
   defaults, root login over SSH disabled (password auth left on for initial
