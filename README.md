@@ -53,8 +53,9 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   power management options on nvidia) with a single `mkinitcpio -P`.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
   cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
-  at boot and reflector.timer with a daily schedule, plus the per-host
-  timesync and power daemon; NVIDIA suspend/resume services on nvidia hosts.
+  at boot and reflector.timer overridden via a systemd drop-in to run daily,
+  plus the per-host timesync and power daemon; NVIDIA suspend/resume services
+  on nvidia hosts.
 - sudo via a validated `/etc/sudoers.d/` drop-in, user creation with zsh,
   XDG user directories, pam_env XDG base dirs, KDE keyboard and locale
   defaults, root login over SSH disabled (password auth left on for initial
