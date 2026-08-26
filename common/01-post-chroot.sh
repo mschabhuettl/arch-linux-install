@@ -151,7 +151,7 @@ verbose "Bootloader installed and configured."
 # --- package installation (single interactive transaction) -------------------
 verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
 pkgs=("${COMMON_PKGS[@]}" "${GPU_PKGS[@]}" "${POWER_PKGS[@]}" "${TIMESYNC_PKGS[@]}" "${EXTRA_PKGS[@]}")
-run pacman -Syu --needed "${pkgs[@]}"
+run pacman -Syyu --needed "${pkgs[@]}"
 
 # --- initramfs (write all configs first, rebuild once) -----------------------
 verbose "Configuring mkinitcpio."
