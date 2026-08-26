@@ -44,9 +44,10 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 - systemd-boot with hibernation support (`resume=`) and boot entries built
   from the host config. CPU microcode is included in the initramfs via the
   mkinitcpio `microcode` hook.
-- One interactive `pacman -Syu --needed` transaction that fully upgrades the
-  new system and installs KDE Plasma, applications, and the GPU / power /
-  timesync packages selected by the host env.
+- One interactive `pacman -Syyu --needed` transaction that force-refreshes the
+  package databases, fully upgrades the new system and installs KDE Plasma,
+  applications, and the GPU / power / timesync packages selected by the host
+  env.
 - mkinitcpio configured through `/etc/mkinitcpio.conf.d/90-install.conf`
   (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules and
   power management options on nvidia) with a single `mkinitcpio -P`.
