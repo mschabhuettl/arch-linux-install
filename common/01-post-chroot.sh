@@ -183,9 +183,9 @@ run systemctl enable sshd.service NetworkManager.service fstrim.timer \
   avahi-daemon.service cups.service bluetooth.service firewalld.service \
   plasmalogin.service
 
-# reflector: enable only the timer (the service would also run on every boot).
+# reflector: run once at boot and keep refreshing periodically via the timer.
 run sed -i 's/^#\s*--country/--country/' /etc/xdg/reflector/reflector.conf
-run systemctl enable reflector.timer
+run systemctl enable reflector.service reflector.timer
 
 # mDNS via avahi/nss-mdns instead of systemd-resolved.
 run sed -i '/^hosts:/ s/resolve/mdns_minimal [NOTFOUND=return] resolve/' /etc/nsswitch.conf
