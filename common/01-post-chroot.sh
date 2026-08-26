@@ -108,9 +108,6 @@ verbose "Updating mirrorlist with reflector."
 run reflector --save /etc/pacman.d/mirrorlist --protocol https \
   --country "$REFLECTOR_COUNTRIES" --latest 5 --sort age
 
-verbose "Refreshing package databases..."
-run pacman -Syy
-
 # --- bootloader --------------------------------------------------------------
 verbose "Installing systemd-boot."
 run bootctl install
@@ -139,7 +136,6 @@ EOF
 cat > /boot/loader/entries/arch.conf <<EOF
 title   Arch Linux
 linux   /vmlinuz-linux
-initrd  /${UCODE}-ucode.img
 initrd  /initramfs-linux.img
 options $CMDLINE
 EOF
@@ -147,30 +143,15 @@ EOF
 cat > /boot/loader/entries/arch-fallback.conf <<EOF
 title   Arch Linux (fallback initramfs)
 linux   /vmlinuz-linux
-initrd  /${UCODE}-ucode.img
 initrd  /initramfs-linux-fallback.img
 options $CMDLINE
 EOF
 verbose "Bootloader installed and configured."
 
-verbose "Creating pacman hook for systemd-boot updates."
-run install -d -m 755 /etc/pacman.d/hooks
-cat > /etc/pacman.d/hooks/95-systemd-boot.hook <<'EOF'
-[Trigger]
-Type = Package
-Operation = Upgrade
-Target = systemd
-
-[Action]
-Description = Gracefully upgrading systemd-boot...
-When = PostTransaction
-Exec = /usr/bin/systemctl restart systemd-boot-update.service
-EOF
-
 # --- package installation (single interactive transaction) -------------------
-verbose "Installing packages (interactive, answer pacman's prompts)."
+verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
 pkgs=("${COMMON_PKGS[@]}" "${GPU_PKGS[@]}" "${POWER_PKGS[@]}" "${TIMESYNC_PKGS[@]}" "${EXTRA_PKGS[@]}")
-run pacman -S "${pkgs[@]}"
+run pacman -Syyu --needed "${pkgs[@]}"
 
 # --- initramfs (write all configs first, rebuild once) -----------------------
 verbose "Configuring mkinitcpio."
@@ -179,10 +160,13 @@ if [[ "$USE_KMS_HOOK" -eq 1 ]]; then
   hooks+=(kms)
 fi
 hooks+=(keyboard sd-vconsole block sd-encrypt lvm2 filesystems fsck)
-run sed -i "s/^HOOKS=.*/HOOKS=(${hooks[*]})/" /etc/mkinitcpio.conf
 
 modules=("${MODULES_EXTRA[@]}" "${GPU_MODULES[@]}" vfat fat)
-run sed -i "s/^MODULES=.*/MODULES=(${modules[*]})/" /etc/mkinitcpio.conf
+run install -d -m 755 /etc/mkinitcpio.conf.d
+cat > /etc/mkinitcpio.conf.d/90-install.conf <<EOF
+HOOKS=(${hooks[*]})
+MODULES=(${modules[*]})
+EOF
 
 if [[ "$GPU" == "nvidia" ]]; then
   echo "options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp" \
@@ -199,9 +183,15 @@ run systemctl enable sshd.service NetworkManager.service fstrim.timer \
   avahi-daemon.service cups.service bluetooth.service firewalld.service \
   plasmalogin.service
 
-# reflector: enable only the timer (the service would also run on every boot).
+# reflector: run once at boot and refresh daily via the timer.
 run sed -i 's/^#\s*--country/--country/' /etc/xdg/reflector/reflector.conf
-run systemctl enable reflector.timer
+run install -d -m 755 /etc/systemd/system/reflector.timer.d
+cat > /etc/systemd/system/reflector.timer.d/override.conf <<'EOF'
+[Timer]
+OnCalendar=
+OnCalendar=daily
+EOF
+run systemctl enable reflector.service reflector.timer
 
 # mDNS via avahi/nss-mdns instead of systemd-resolved.
 run sed -i '/^hosts:/ s/resolve/mdns_minimal [NOTFOUND=return] resolve/' /etc/nsswitch.conf

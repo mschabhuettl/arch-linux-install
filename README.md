@@ -25,9 +25,9 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 - Optional NVMe secure erase per controller device (press Enter at the drive
   prompt to skip): `nvme format -s 2`, sanitize crypto-erase, sanitize
-  block-erase, `nvme format -s 2` again, with
-  progress polling via the sanitize log (JSON, parsed with jq) and a
-  confirmation step that shows model and serial and requires typing `ERASE`.
+  block-erase, `nvme format -s 2` again, with progress polling via the
+  human-readable sanitize log and a confirmation step that shows model and
+  serial and requires typing `ERASE`.
 - GPT partitioning of the target namespace device: 1M BIOS boot (ef02),
   1G EFI system partition, remainder LUKS2 (8309).
 - LUKS2 with `--allow-discards` and the two no-workqueue performance flags
@@ -41,17 +41,21 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 `01-post-chroot.sh` (runs inside the chroot):
 
 - Timezone, locales, keymap, hostname, hosts file, root password.
-- systemd-boot with hibernation support (`resume=`), boot entries built from
-  the host config (including the amd/intel microcode initrd), pacman hook for bootloader updates.
-- One interactive pacman transaction: KDE Plasma, applications, and the
-  GPU / power / timesync packages selected by the host env.
-- mkinitcpio configured once (systemd hooks, sd-encrypt, `kms` on
-  amdgpu and intel, NVIDIA modules and power management options on nvidia) with a
-  single `mkinitcpio -P`.
+- systemd-boot with hibernation support (`resume=`) and boot entries built
+  from the host config. CPU microcode is included in the initramfs via the
+  mkinitcpio `microcode` hook.
+- One interactive `pacman -Syyu --needed` transaction that force-refreshes the
+  package databases, fully upgrades the new system and installs KDE Plasma,
+  applications, and the GPU / power / timesync packages selected by the host
+  env.
+- mkinitcpio configured through `/etc/mkinitcpio.conf.d/90-install.conf`
+  (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules and
+  power management options on nvidia) with a single `mkinitcpio -P`.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
-  cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.timer,
-  plus the per-host timesync and power daemon; NVIDIA suspend/resume
-  services on nvidia hosts.
+  cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
+  at boot and reflector.timer overridden via a systemd drop-in to run daily,
+  plus the per-host timesync and power daemon; NVIDIA suspend/resume services
+  on nvidia hosts.
 - sudo via a validated `/etc/sudoers.d/` drop-in, user creation with zsh,
   XDG user directories, pam_env XDG base dirs, KDE keyboard and locale
   defaults, root login over SSH disabled (password auth left on for initial
@@ -87,7 +91,7 @@ Per-host switches in `hosts/<host>.env`:
 | `HOSTNAME`      | System hostname                                      |
 | `SWAP_SIZE`     | Swap LV size (sized for hibernation)                 |
 | `ROOT_SIZE`     | Root LV size (home gets the rest)                    |
-| `UCODE`         | `amd` or `intel` (microcode package + boot entries)  |
+| `UCODE`         | `amd` or `intel` (microcode package + initramfs)     |
 | `GPU`           | `nvidia`, `amdgpu` or `intel`                        |
 | `TIMESYNC`      | `timesyncd` or `chrony`                              |
 | `POWER`         | `ppd` (power-profiles-daemon) or `tlp`               |
