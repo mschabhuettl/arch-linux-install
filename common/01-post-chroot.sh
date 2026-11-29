@@ -91,11 +91,7 @@ echo "$HOSTNAME" > /etc/hostname
 verbose "Locale, keymap and hostname ($HOSTNAME) set."
 
 verbose "Configuring /etc/hosts."
-cat >> /etc/hosts <<EOF
-127.0.0.1       localhost
-::1             localhost
-127.0.1.1       $HOSTNAME
-EOF
+printf '127.0.1.1\t%s\n' "$HOSTNAME" >> /etc/hosts
 
 # --- root password -----------------------------------------------------------
 verbose "Setting root password."
@@ -256,6 +252,9 @@ verbose "Services configured."
 
 if [[ "$HOST" == pc ]]; then
   run systemctl enable libvirtd.service
+  # Enable the packaged NAT network for first boot, before libvirtd is running.
+  run install -d -m 0755 /etc/libvirt/qemu/networks/autostart
+  run ln -sfn ../default.xml /etc/libvirt/qemu/networks/autostart/default.xml
 fi
 
 # --- sudo --------------------------------------------------------------------
@@ -269,6 +268,9 @@ rm -f "$sudoers_tmp"
 # --- user --------------------------------------------------------------------
 verbose "Creating user '$USERNAME'."
 user_groups="wheel,audio,video,games,power"
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  user_groups+=",uucp"
+fi
 if [[ "$GAMING" == 1 ]]; then
   user_groups+=",gamemode"
 fi

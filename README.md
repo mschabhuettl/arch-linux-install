@@ -128,7 +128,7 @@ OrcaSlicer and Ventoy. The desktop also installs virtio-win for Windows guests.
 Select the printer connection in CUPS after login. Enter the new user password
 if sudo prompts during the build. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
 with DKMS modules alongside libvirt and virt-manager. It also installs
-guestfs-tools, hashcat and MediathekView. Both select Gamescope, MangoHud
+guestfs-tools, hashcat, MediathekView and ntsync-autoload. Both select Gamescope, MangoHud
 and GameMode. The desktop
 requests the NVIDIA 32-bit driver and the notebook requests the Mesa/Radeon
 drivers explicitly.
@@ -146,7 +146,9 @@ theme into the user's home. Select your theme and plugins in your own `.zshrc`.
 
 Files under `system/users/<user>/` and `system/hosts/<host>/` are installed
 relative to `/etc`. Both personal profiles configure parallel make jobs and
-the split-lock sysctl. The desktop sets up libvirt/KVM and Tuned's
+the split-lock sysctl. Both personal profiles grant serial port access via
+`uucp` for Arduino, pySerial and screen. The desktop sets up libvirt/KVM,
+enables autostart of the packaged `default` NAT network and selects Tuned's
 `virtual-host` profile. The notebook uses TLP.
 
 ## Notes
