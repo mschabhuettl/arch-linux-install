@@ -146,7 +146,8 @@ theme into the user's home. Select your theme and plugins in your own `.zshrc`.
 
 Files under `system/users/<user>/` and `system/hosts/<host>/` are installed
 relative to `/etc`. Both personal profiles configure parallel make jobs and
-the split-lock sysctl. Both personal profiles grant serial port access via
+the split-lock sysctl and set `vm.max_map_count = 2147483642` for gaming.
+Both personal profiles grant serial port access via
 `uucp` for Arduino, pySerial and screen. The desktop sets up libvirt/KVM,
 enables autostart of the packaged `default` NAT network and selects Tuned's
 `virtual-host` profile. The notebook uses TLP.
