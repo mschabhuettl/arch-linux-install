@@ -11,7 +11,8 @@ shopt -s nullglob
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
 data=${XDG_DATA_HOME:-"$HOME/.local/share"}
 zdir=${ZDOTDIR:-"$HOME"}
-out=$(mktemp -d "$HOME/arch-config-$(hostname -s).XXXXXXXX")
+node_name=$(uname -n)
+out=$(mktemp -d "$HOME/arch-config-${node_name%%.*}.XXXXXXXX")
 mkdir -p "$out/inventory"
 
 # Store copies of readable regular files for review, never execute their contents.
