@@ -1,0 +1,37 @@
+[5e0dae68-5d9f-4dbc-9a6e-4908685b2e57]
+Description=DaVinci Resolve main window always with titlebar and frame
+decorationpolicy=server
+decorationpolicyrule=2
+types=1
+wmclass=resolve
+wmclassmatch=1
+
+[7de7b90f-510e-4b6d-bd8e-9f197a1ec5b7]
+Description=Window settings for org.keepassxc.KeePassXC
+ignoregeometry=true
+ignoregeometryrule=3
+position=5280,1010
+positionrule=3
+size=1280,900
+sizerule=3
+types=1
+wmclass=keepassxc org.keepassxc.KeePassXC
+wmclasscomplete=true
+wmclassmatch=1
+
+[8b21acf0-ac63-481f-acef-dcc192babb9d]
+Description=Window settings for firefox
+ignoregeometry=true
+ignoregeometryrule=3
+position=2720,516
+positionrule=3
+size=2560,1394
+sizerule=3
+title=Mozilla Firefox
+titlematch=1
+types=1
+wmclass=firefox
+wmclassmatch=1
+
+[General]
+Order=7de7b90f-510e-4b6d-bd8e-9f197a1ec5b7,8b21acf0-ac63-481f-acef-dcc192babb9d,5e0dae68-5d9f-4dbc-9a6e-4908685b2e57

@@ -1,0 +1,15 @@
+[General]
+RememberOpenedTabs=false
+ShowFullPathInTitlebar=true
+SplitView=true
+Version=202
+
+[KFileDialog Settings]
+Places Icons Auto-resize=false
+Places Icons Static Size=22
+
+[MainWindow]
+MenuBar=Disabled
+
+[PreviewSettings]
+Plugins=fontthumbnail,mobithumbnail,exrthumbnail,audiothumbnail,gsthumbnail,rawthumbnail,kraorathumbnail,ebookthumbnail,opendocumentthumbnail,cursorthumbnail,jpegthumbnail,comicbookthumbnail,djvuthumbnail,webarchivethumbnail,imagethumbnail,pothumbnail,appimagethumbnail,windowsimagethumbnail,svgthumbnail,blenderthumbnail,windowsexethumbnail,ffmpegthumbs,quithumbnail,mltpreview,directorythumbnail,glycin-svg,glycin-heif,glycin-image-rs,glycin-jxl

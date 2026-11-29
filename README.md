@@ -94,7 +94,7 @@ Per-host switches in `hosts/<host>.env`:
 | `UCODE`         | `amd` or `intel` (microcode package + initramfs)     |
 | `GPU`           | `nvidia`, `amdgpu` or `intel`                        |
 | `TIMESYNC`      | `timesyncd` or `chrony`                              |
-| `POWER`         | `ppd` (power-profiles-daemon) or `tlp`               |
+| `POWER`         | `ppd`, `tlp` or `tuned`               |
 | `MODULES_EXTRA` | Extra initramfs modules (e.g. NIC drivers)           |
 | `GAMING`        | Enable multilib, the shared Steam tools and the GameMode group |
 | `EXTRA_PKGS`    | Host-only packages, same transaction as the rest     |
@@ -137,6 +137,42 @@ New files are owned by the installed user and private to that user.
 The usual live-ISO installer command also applies these profiles when the
 chroot step is run manually.
 
+### Settings included for PC-Matthias and NB-Matthias
+
+Both personal profiles install the configured Oh My Zsh plugins, Powerlevel10k
+and the four MesloLGS NF font faces for Konsole. Shell dependencies are cloned
+as the desktop user on normal tracking branches. The Plymouth theme assets and
+the fonts come from pinned upstream revisions. Installing these profiles
+requires GitHub access from the chroot.
+
+Plasma restores the panel and tray, keyboard shortcuts, Dolphin preferences,
+Konsole profile, Breeze Dark and KWin settings for each machine. A fresh login
+creates its own Plasma activity. The PC also restores its window rules, four
+virtual desktops, 46-pixel panel, power settings and the captured disabled
+automatic screen lock. The notebook keeps its own panel and single desktop.
+
+The repository-maintained files under `system/users/<user>/` and
+`system/hosts/<host>/` are installed relative to `/etc` after pacman and
+before rebuilding the initramfs. These include parallel make jobs, the two
+gaming sysctls, and Plymouth. Both personal machines use the captured Baloo
+and PulseAudio service overrides. The PC uses a virtual PulseAudio output
+named `combined` as its default, combining locally available sound cards.
+It also provisions libvirt/KVM, masks power-profiles-daemon and selects Tuned's
+`virtual-host` profile. The notebook uses TLP.
+
+**Optional monitor layout.** From the extracted installer directory on the
+live ISO, run this before starting the installer. Supply the matching archive
+from a backup drive. Use `nb` and the NB archive for the notebook.
+
+```sh
+./tools/import-display.sh pc /path/to/arch-config-PC-Matthias.example.tar.gz
+```
+
+This stages just the monitor layout locally for the host. It is ignored by
+Git. Without it, KWin detects the monitors at first login. VM disks, storage
+keys, custom mount tables, app credentials and user data require separate
+backups. The package inventory is not replayed as an install manifest.
+
 ## Notes
 
 - SSH root login is disabled (`PermitRootLogin no`). Password authentication
@@ -147,4 +183,5 @@ chroot step is run manually.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
   and continue manually via `arch-chroot /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).
-- plymouth is installed but intentionally left unconfigured for now.
+- The personal PC and notebook use Plymouth with the Arch OS theme and the
+  Plymouth initramfs hook. Other host profiles keep the base boot setup.

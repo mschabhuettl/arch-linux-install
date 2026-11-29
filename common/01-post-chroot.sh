@@ -63,8 +63,9 @@ esac
 
 case "$POWER" in
   ppd) POWER_PKGS=(power-profiles-daemon) ;;
+  tuned) POWER_PKGS=(tuned) ;;
   tlp) POWER_PKGS=(tlp) ;;
-  *)   die "Unknown POWER '$POWER' (expected ppd or tlp)." ;;
+  *)   die "Unknown POWER '$POWER' (expected ppd, tuned or tlp)." ;;
 esac
 
 case "$TIMESYNC" in
@@ -163,9 +164,33 @@ EOF
 fi
 run pacman -Syyu --needed "${pkgs[@]}"
 
+# Install selected /etc files without changing existing directories.
+if [[ -d "$SCRIPT_DIR/etc" ]]; then
+  (
+    cd "$SCRIPT_DIR/etc"
+    find . -type f -print0 | while IFS= read -r -d '' file; do
+      install -Dm644 -- "$file" "/etc/${file#./}"
+    done
+  )
+fi
+
 # --- initramfs (write all configs first, rebuild once) -----------------------
 verbose "Configuring mkinitcpio."
-hooks=(base systemd autodetect microcode modconf)
+hooks=(base systemd)
+if [[ -f "$SCRIPT_DIR/etc/plymouth/plymouthd.conf" ]]; then
+  # Pinned theme assets; the upstream install/build scripts are unnecessary.
+  theme_revision=b71cdf589b389c367a66dba129712388b528f484
+  theme_dir=$(mktemp -d)
+  run git -C "$theme_dir" init -q
+  run git -C "$theme_dir" fetch -q --depth=1 https://github.com/murkl/plymouth-theme-arch-os.git "$theme_revision"
+  run git -C "$theme_dir" checkout -q --detach "$theme_revision"
+  run install -d /usr/share/plymouth/themes/arch-os
+  run install -m644 "$theme_dir"/src/*.png "$theme_dir/src/arch-os.plymouth" /usr/share/plymouth/themes/arch-os/
+  run install -Dm644 "$theme_dir/LICENSE" /usr/share/licenses/plymouth-theme-arch-os/LICENSE
+  run rm -rf -- "$theme_dir"
+  hooks+=(plymouth)
+fi
+hooks+=(autodetect microcode modconf)
 if [[ "$USE_KMS_HOOK" -eq 1 ]]; then
   hooks+=(kms)
 fi
@@ -218,6 +243,10 @@ case "$TIMESYNC" in
 esac
 
 case "$POWER" in
+  tuned)
+    run systemctl mask power-profiles-daemon.service
+    run systemctl enable tuned.service
+    ;;
   ppd)
     run systemctl enable power-profiles-daemon.service
     ;;
@@ -233,6 +262,10 @@ if [[ "$GPU" == "nvidia" ]]; then
 fi
 verbose "Services configured."
 
+if [[ "$HOST" == pc ]]; then
+  run systemctl enable libvirtd.service
+fi
+
 # --- sudo --------------------------------------------------------------------
 verbose "Configuring sudo (wheel group) via /etc/sudoers.d/ drop-in."
 sudoers_tmp=$(mktemp)
@@ -246,6 +279,9 @@ verbose "Creating user '$USERNAME'."
 user_groups="wheel,audio,video,games,power"
 if [[ "$GAMING" == 1 ]]; then
   user_groups+=",gamemode"
+fi
+if [[ "$HOST" == pc ]]; then
+  user_groups+=",libvirt,kvm"
 fi
 useradd_args=(-m -g users -G "$user_groups" -s /bin/zsh)
 if [[ -n "${USER_UID:-}" ]]; then
@@ -281,6 +317,11 @@ for layer in common user host; do
       --no-same-owner --same-permissions --no-overwrite-dir < "$archive"
   fi
 done
+
+if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
+  run setpriv --reuid "$USERNAME" --regid users --init-groups \
+    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"
+fi
 
 # --- ssh hardening -----------------------------------------------------------
 # PasswordAuthentication is left commented out for now so you can copy files
