@@ -256,32 +256,17 @@ XDG_DATA_HOME    DEFAULT=@{HOME}/.local/share
 XDG_STATE_HOME   DEFAULT=@{HOME}/.local/state
 EOF
 
-# --- per-user KDE defaults ---------------------------------------------------
-verbose "Creating /home/$USERNAME/.config."
-run install -d -m 755 -o "$USERNAME" -g users "/home/$USERNAME/.config"
-
-verbose "Creating kxkbrc keyboard layout configuration."
-install -m 600 -o "$USERNAME" -g users /dev/stdin "/home/$USERNAME/.config/kxkbrc" <<'EOF'
-[Layout]
-LayoutList=at
-Model=pc105
-Use=true
-VariantList=nodeadkeys
-EOF
-
-verbose "Creating plasma-localerc."
-install -m 600 -o "$USERNAME" -g users /dev/stdin "/home/$USERNAME/.config/plasma-localerc" <<'EOF'
-[Formats]
-LANG=en_US.UTF-8
-LC_ADDRESS=de_AT.UTF-8
-LC_MEASUREMENT=de_AT.UTF-8
-LC_MONETARY=de_AT.UTF-8
-LC_NAME=de_AT.UTF-8
-LC_NUMERIC=de_AT.UTF-8
-LC_PAPER=de_AT.UTF-8
-LC_TELEPHONE=de_AT.UTF-8
-LC_TIME=de_AT.UTF-8
-EOF
+# --- user configuration ------------------------------------------------------
+# Root reads the staged archives. Only the new user writes into their home.
+for layer in common user host; do
+  archive="$SCRIPT_DIR/home-$layer.tar"
+  if [[ -f "$archive" ]]; then
+    verbose "Applying $layer home configuration for '$USERNAME'."
+    run setpriv --reuid "$USERNAME" --regid users --init-groups \
+      tar --extract --file=- --directory="/home/$USERNAME" \
+      --no-same-owner --same-permissions --no-overwrite-dir < "$archive"
+  fi
+done
 
 # --- ssh hardening -----------------------------------------------------------
 # PasswordAuthentication is left commented out for now so you can copy files

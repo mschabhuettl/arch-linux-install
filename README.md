@@ -103,6 +103,33 @@ Shared constants (user name, VG name, timezone, cache server, package sets)
 live in `common/defaults.env`. `USERNAME` and `USER_UID` can be overridden
 per host, see `hosts/nb-nee.env`.
 
+## Personal configuration
+
+Place selected files under `home/`, with the same relative path they should
+have in the new user's home directory. The installer applies these layers in
+order after creating the user. If a path occurs in multiple layers, the last
+layer replaces the entire file. Missing layers are skipped.
+
+| Directory | Applies to | Example |
+| --- | --- | --- |
+| `home/common/` | Every host, including NB-Nicola | `.config/kxkbrc` and `.config/plasma-localerc` |
+| `home/users/mss/` | PC-Matthias and NB-Matthias | `.zshrc` |
+| `home/hosts/pc/` | PC-Matthias only | `.config/pulse/default.pa` |
+| `home/hosts/nb/` | NB-Matthias only | Laptop-specific KDE settings |
+
+For example, from the repository root on a configured machine, copy your
+reviewed shell settings with:
+
+```sh
+install -Dm644 ~/.zshrc home/users/mss/.zshrc
+```
+
+This repository is public. Review files for tokens, passwords and private
+paths before committing. Only the two existing KDE defaults ship initially.
+New files are owned by the installed user and private to that user.
+The usual live-ISO installer command also applies these profiles when the
+chroot step is run manually.
+
 ## Notes
 
 - SSH root login is disabled (`PermitRootLogin no`). Password authentication
