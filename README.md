@@ -82,6 +82,23 @@ umount -R /mnt
 reboot
 ```
 
+### Desktop games drive
+
+The `pc` install also recreates a separate NVMe games disk. After the
+optional controller secure erase, select the system namespace and the games
+namespace. The installer displays both roles with model and serial and asks
+you to repeat the games device path. Repartitioning and formatting still
+happen if you skipped the controller secure erase.
+
+The games disk gets one GPT partition, a fresh LUKS2 container and ext4
+(label `games`, 0% reserved blocks). Set a new recovery passphrase when
+prompted. A fresh root-only key on the encrypted system volume unlocks
+`cryptgames` at boot. A header backup resides in `/root/luks-backups/`.
+The installer writes the new UUIDs to crypttab and fstab and creates an
+empty `/data/games/SteamLibrary` with inherited write access for the
+`games` group. Select this folder in Steam's Storage settings after login.
+No previous games key is needed to initialize the disk.
+
 ## Host configuration
 
 Per-host switches in `hosts/<host>.env`:

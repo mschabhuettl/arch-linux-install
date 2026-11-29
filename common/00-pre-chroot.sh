@@ -158,6 +158,22 @@ if [[ ! -b "$TARGET_DISK" ]]; then
   die "$TARGET_DISK is not a block device."
 fi
 
+if [[ "$HOST" == pc ]]; then
+  source "$SCRIPT_DIR/games-drive.sh"
+  lsblk -d -o PATH,SIZE,MODEL,SERIAL
+  read -r -p "Enter the separate games NVMe namespace to erase and recreate: " GAMES_DISK
+  check_games_disk "$GAMES_DISK" "$TARGET_DISK"
+  games_diskseq=$(cat "/sys/class/block/${GAMES_DISK##*/}/diskseq")
+  [[ "$games_diskseq" =~ ^[0-9]+$ ]] || die "Could not identify games disk."
+  verbose "System disk:"
+  lsblk -d -o PATH,SIZE,MODEL,SERIAL "$TARGET_DISK"
+  verbose "Games disk (new GPT, LUKS2 and empty Steam library):"
+  lsblk -d -o PATH,SIZE,MODEL,SERIAL "$GAMES_DISK"
+  read -r -p "Type the games disk path again to confirm erasing it: " games_confirm
+  [[ "$games_confirm" == "$GAMES_DISK" ]] || die "Games disk not confirmed."
+  PACSTRAP_PKGS+=(acl)
+fi
+
 verbose "Selected target disk:"
 lsblk "$TARGET_DISK"
 read -r -p "Partition $TARGET_DISK now? ALL DATA ON IT WILL BE LOST. [y/N] " part_confirm
@@ -229,6 +245,10 @@ run pacman -Syy
 
 verbose "Installing the base system with pacstrap..."
 run pacstrap -K /mnt "${PACSTRAP_PKGS[@]}" "${UCODE}-ucode"
+
+if [[ "$HOST" == pc ]]; then
+  create_games_drive "$GAMES_DISK" "$TARGET_DISK" "$games_diskseq"
+fi
 
 # --- fstab -------------------------------------------------------------------
 verbose "Generating fstab..."
