@@ -96,12 +96,18 @@ Per-host switches in `hosts/<host>.env`:
 | `TIMESYNC`      | `timesyncd` or `chrony`                              |
 | `POWER`         | `ppd` (power-profiles-daemon) or `tlp`               |
 | `MODULES_EXTRA` | Extra initramfs modules (e.g. NIC drivers)           |
+| `GAMING`        | Enable multilib, the shared Steam tools and the GameMode group |
 | `EXTRA_PKGS`    | Host-only packages, same transaction as the rest     |
 | `CMDLINE_EXTRA` | Appended to the kernel command line                  |
 
 Shared constants (user name, VG name, timezone, cache server, package sets)
 live in `common/defaults.env`. `USERNAME` and `USER_UID` can be overridden
 per host, see `hosts/nb-nee.env`.
+
+The `pc` and `nb` profiles also install Nextcloud Client, nmap, iw and
+PyYAML. Both select Steam, Gamescope, MangoHud and GameMode. The desktop
+requests the NVIDIA 32-bit driver and the notebook requests the Mesa/Radeon
+drivers explicitly.
 
 ## Personal configuration
 
@@ -125,7 +131,8 @@ install -Dm644 ~/.zshrc home/users/mss/.zshrc
 ```
 
 This repository is public. Review files for tokens, passwords and private
-paths before committing. Only the two existing KDE defaults ship initially.
+paths before committing. The shared files set KDE keyboard and regional defaults. The mss profile
+enables the OpenSSH agent socket for that user.
 New files are owned by the installed user and private to that user.
 The usual live-ISO installer command also applies these profiles when the
 chroot step is run manually.

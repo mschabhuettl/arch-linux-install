@@ -151,6 +151,16 @@ verbose "Bootloader installed and configured."
 # --- package installation (single interactive transaction) -------------------
 verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
 pkgs=("${COMMON_PKGS[@]}" "${GPU_PKGS[@]}" "${POWER_PKGS[@]}" "${TIMESYNC_PKGS[@]}" "${EXTRA_PKGS[@]}")
+if [[ "$GAMING" == 1 ]]; then
+  if ! pacman-conf --repo-list | grep -Fx multilib > /dev/null; then
+    cat >> /etc/pacman.conf <<'EOF'
+
+[multilib]
+Include = /etc/pacman.d/mirrorlist
+EOF
+  fi
+  pkgs+=("${GAMING_PKGS[@]}")
+fi
 run pacman -Syyu --needed "${pkgs[@]}"
 
 # --- initramfs (write all configs first, rebuild once) -----------------------
@@ -233,7 +243,11 @@ rm -f "$sudoers_tmp"
 
 # --- user --------------------------------------------------------------------
 verbose "Creating user '$USERNAME'."
-useradd_args=(-m -g users -G "wheel,audio,video,games,power" -s /bin/zsh)
+user_groups="wheel,audio,video,games,power"
+if [[ "$GAMING" == 1 ]]; then
+  user_groups+=",gamemode"
+fi
+useradd_args=(-m -g users -G "$user_groups" -s /bin/zsh)
 if [[ -n "${USER_UID:-}" ]]; then
   useradd_args+=(-u "$USER_UID")
 fi
