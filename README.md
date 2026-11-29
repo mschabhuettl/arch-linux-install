@@ -23,11 +23,11 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 `00-pre-chroot.sh` (run from the Arch live ISO):
 
-- Optional NVMe secure erase per controller device (press Enter at the drive
-  prompt to skip): `nvme format -s 2`, sanitize crypto-erase, sanitize
-  block-erase, `nvme format -s 2` again, with progress polling via the
-  human-readable sanitize log and a confirmation step that shows model and
-  serial and requires typing `ERASE`.
+- Apply the console keymap before passwords. Select the disks by role, check
+  their size and usage, and confirm the complete plan with model and serial.
+  Optional hardware sanitization uses one supported method per disk (crypto
+  erase preferred, then block erase). It requires a single allocated namespace
+  on a locally attached PCIe subsystem with a single visible controller.
 - GPT partitioning of the target namespace device: 1M BIOS boot (ef02),
   1G EFI system partition, remainder LUKS2 (8309).
 - LUKS2 with `--allow-discards` and the two no-workqueue performance flags
@@ -36,14 +36,15 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 - CacheServer entries and reflector mirrorlist for the live system, then
   `pacstrap` and an fstab with `noatime`.
 - Stages `01-post-chroot.sh` plus its env files into `/mnt/root/install` and
-  offers to run it inside `arch-chroot` automatically.
+  offers to run it inside `arch-chroot -S` automatically.
 
 `01-post-chroot.sh` (runs inside the chroot):
 
 - Timezone, locales, keymap, hostname, hosts file, root password.
 - systemd-boot with hibernation support (`resume=`) and boot entries built
   from the host config. CPU microcode is included in the initramfs via the
-  mkinitcpio `microcode` hook.
+  mkinitcpio `microcode` hook. The installer verifies the loader file and
+  an active BootOrder entry referencing the correct EFI partition.
 - One interactive `pacman -Syyu --needed` transaction that force-refreshes the
   package databases, fully upgrades the new system and installs KDE Plasma,
   applications, and the GPU / power / timesync packages selected by the host
@@ -73,7 +74,7 @@ main; put a tag or commit in the archive URL instead if you ever need a
 fixed revision.
 
 Answer the prompts. At the end the script offers to run `01-post-chroot.sh`
-inside `arch-chroot` automatically (default: yes). Afterwards:
+inside `arch-chroot -S` automatically (default: yes). Afterwards:
 
 ```
 umount -R /mnt
@@ -82,11 +83,8 @@ reboot
 
 ### Desktop games drive
 
-The `pc` install also recreates a separate NVMe games disk. After the
-optional controller secure erase, select the system namespace and the games
-namespace. The installer displays both roles with model and serial and asks
-you to repeat the games device path. Repartitioning and formatting still
-happen if you skipped the controller secure erase.
+The `pc` install recreates a separate NVMe games disk. Confirm both disk
+roles before partitioning, even when you skip optional hardware sanitize.
 
 The games disk gets one GPT partition, a fresh LUKS2 container and ext4
 (label `games`, 0% reserved blocks). Set a new recovery passphrase when
@@ -119,8 +117,12 @@ Shared constants (user name, VG name, timezone, cache server, package sets)
 live in `common/defaults.env`. `USERNAME` and `USER_UID` can be overridden
 per host, see `hosts/nb-nee.env`.
 
-The `pc` and `nb` profiles also install Nextcloud Client, nmap, iw and
-PyYAML. Both select Steam, Gamescope, MangoHud and GameMode. The desktop
+The `pc` and `nb` profiles share the development, serial, network and
+archive tools in `MATTHIAS_PKGS`, including btrfs-progs and Prism Launcher.
+Both bootstrap yay as the new user. Enter the new user password if sudo
+prompts during makepkg. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
+with DKMS modules alongside libvirt. Both select Steam, Gamescope, MangoHud
+and GameMode. The desktop
 requests the NVIDIA 32-bit driver and the notebook requests the Mesa/Radeon
 drivers explicitly.
 
@@ -144,6 +146,6 @@ the split-lock sysctl. The desktop sets up libvirt/KVM and Tuned's
 
 - pacman runs interactively by design; answer its prompts.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
-  and continue manually via `arch-chroot /mnt` (the staged files are kept at
+  and continue manually via `arch-chroot -S /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).
 - Plymouth is installed as a package. Configure its theme and boot integration manually.

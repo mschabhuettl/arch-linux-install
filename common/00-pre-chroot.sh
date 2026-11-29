@@ -44,8 +44,8 @@ require_root
 [[ -d /sys/firmware/efi ]] || die "Boot the Arch ISO in UEFI mode for this systemd-boot installation."
 require_tools timedatectl nvme jq sgdisk cryptsetup pvcreate vgcreate \
   lvcreate lvreduce mkfs.ext4 mkfs.fat mkswap reflector pacstrap genfstab \
-  arch-chroot lsblk udevadm partprobe
-require_vars USERNAME VG_NAME TIMEZONE CACHE_SERVER REFLECTOR_COUNTRIES \
+  arch-chroot lsblk udevadm partprobe loadkeys numfmt
+require_vars KEYMAP USERNAME VG_NAME TIMEZONE CACHE_SERVER REFLECTOR_COUNTRIES \
   SANITIZE_TIMEOUT PACSTRAP_PKGS HOSTNAME SWAP_SIZE ROOT_SIZE UCODE
 
 case "$UCODE" in
@@ -57,20 +57,11 @@ verbose "Installing host '$HOST' ($HOSTNAME)."
 
 # --- timezone / NTP on the live system ---------------------------------------
 verbose "Setting up timezone and NTP."
+run loadkeys "$KEYMAP"
 run timedatectl set-timezone "$TIMEZONE"
 run timedatectl set-ntp true
 
 # --- secure erase ------------------------------------------------------------
-validate_controller() {
-  local device="$1"
-  if [[ ! "$device" =~ ^/dev/nvme[0-9]+$ ]]; then
-    die "Unsupported device format: $device (only controller devices like /dev/nvme0)."
-  fi
-  if [[ ! -e "$device" ]]; then
-    die "Device $device does not exist."
-  fi
-}
-
 check_nvme_sanitize() {
   local device="$1"
   local deadline=$(( SECONDS + SANITIZE_TIMEOUT ))
@@ -105,83 +96,88 @@ check_nvme_sanitize() {
   done
 }
 
-secure_erase_nvme() {
-  local device="$1"
-  run nvme format "$device" -s 2 -n 1 --force
-  run nvme sanitize "$device" -a start-crypto-erase
-  check_nvme_sanitize "$device"
-  run nvme sanitize "$device" -a start-block-erase
-  check_nvme_sanitize "$device"
-  run nvme format "$device" -s 2 -n 1 --force
+# Sanitize acts on the subsystem. Accept only a locally attached controller
+# for which the selected disk is the sole allocated namespace.
+plan_sanitize() {
+  local disk=$1 name=${1##*/} subsystem nsid ctrl caps matches=()
+  subsystem=$(cat "/sys/class/block/$name/device/subsysnqn")
+  nsid=$(cat "/sys/class/block/$name/nsid")
+  [[ -n "$subsystem" && "$nsid" =~ ^[1-9][0-9]*$ ]] || die "Cannot identify $disk."
+  for ctrl in /sys/class/nvme/nvme*; do
+    if [[ -r "$ctrl/subsysnqn" && "$(< "$ctrl/subsysnqn")" == "$subsystem" ]]; then
+      matches+=("$ctrl")
+    fi
+  done
+  [[ ${#matches[@]} == 1 ]] || die "Cannot isolate one controller for $disk."
+  ctrl=${matches[0]}
+  [[ "$(< "$ctrl/transport")" == pcie ]] || die "Refusing subsystem sanitize on a fabric."
+  ctrl="/dev/${ctrl##*/}"
+  nvme list-ns "$ctrl" --all -o json |
+    jq -e --argjson id "$nsid" '[.nsid_list[].nsid] == [$id]' >/dev/null ||
+    die "Cannot verify a single allocated namespace for $disk. Secure erase can be skipped."
+  caps=$(nvme id-ctrl "$ctrl" -o json | jq -er '.sanicap | numbers')
+  if (( caps & 1 )); then
+    action[$disk]=start-crypto-erase
+  elif (( caps & 2 )); then
+    action[$disk]=start-block-erase
+  else
+    die "Neither crypto nor block sanitize is supported on $disk. Secure erase can be skipped."
+  fi
+  controller[$disk]=$ctrl
 }
 
-verbose "Listing available NVMe devices..."
-nvme list
-verbose "Secure erase targets must be controller devices (/dev/nvmeX),"
-verbose "NOT namespace devices like /dev/nvmeXnY or /dev/ngXnY."
+lsblk -d -o PATH,SIZE,MODEL,SERIAL
+read -r -p "System NVMe namespace: " TARGET_DISK
+check_install_disk "$TARGET_DISK"
+system_bytes=$(lsblk -bdn -o SIZE "$TARGET_DISK")
+# Allow for the ESP, 256 MiB LVM reserve, GPT, LUKS/LVM metadata and home.
+root_bytes=$(numfmt --from=iec "$ROOT_SIZE")
+swap_bytes=$(numfmt --from=iec "$SWAP_SIZE")
+min_bytes=$(( root_bytes + swap_bytes + 1344*1024*1024 ))
+(( system_bytes > min_bytes )) || die "System disk too small for this profile's root, swap and home."
 
-read -r -p "Enter controller device(s) to secure-erase (space-separated, e.g. /dev/nvme0), or press Enter to skip: " -a selected_drives
-if [[ ${#selected_drives[@]} -eq 0 ]]; then
-  verbose "No devices entered; skipping secure erase."
-else
-  for drive in "${selected_drives[@]}"; do
-    validate_controller "$drive"
-  done
-
-  verbose "The following devices will be COMPLETELY AND IRREVERSIBLY ERASED:"
-  for drive in "${selected_drives[@]}"; do
-    ctrl_json=$(nvme id-ctrl "$drive" -o json)
-    model=$(jq -r '.mn' <<<"$ctrl_json" | xargs)
-    serial=$(jq -r '.sn' <<<"$ctrl_json" | xargs)
-    verbose "  $drive  model: $model  serial: $serial"
-  done
-
-  read -r -p "Type ERASE (all caps) to continue: " erase_confirm
-  if [[ "$erase_confirm" != "ERASE" ]]; then
-    die "Aborted by user."
-  fi
-
-  for drive in "${selected_drives[@]}"; do
-    secure_erase_nvme "$drive"
-  done
-  verbose "Secure erase completed successfully."
-fi
-
-# --- target disk selection & partitioning ------------------------------------
-verbose "Listing NVMe devices for installation target selection..."
-nvme list
-
-read -r -p "Enter the target NVMe namespace device for installation (e.g. /dev/nvme0n1): " TARGET_DISK
-if [[ ! "$TARGET_DISK" =~ ^/dev/nvme[0-9]+n[0-9]+$ ]]; then
-  die "Invalid target: $TARGET_DISK (expected a namespace device like /dev/nvme0n1)."
-fi
-if [[ ! -b "$TARGET_DISK" ]]; then
-  die "$TARGET_DISK is not a block device."
-fi
-
+disks=("$TARGET_DISK")
+declare -A role=(["$TARGET_DISK"]=system) seq action controller
 if [[ "$HOST" == pc ]]; then
   source "$SCRIPT_DIR/games-drive.sh"
-  lsblk -d -o PATH,SIZE,MODEL,SERIAL
-  read -r -p "Enter the separate games NVMe namespace to erase and recreate: " GAMES_DISK
+  read -r -p "Separate games NVMe namespace: " GAMES_DISK
   check_games_disk "$GAMES_DISK" "$TARGET_DISK"
-  games_diskseq=$(cat "/sys/class/block/${GAMES_DISK##*/}/diskseq")
-  [[ "$games_diskseq" =~ ^[0-9]+$ ]] || die "Could not identify games disk."
-  verbose "System disk:"
-  lsblk -d -o PATH,SIZE,MODEL,SERIAL "$TARGET_DISK"
-  verbose "Games disk (new GPT, LUKS2 and empty Steam library):"
-  lsblk -d -o PATH,SIZE,MODEL,SERIAL "$GAMES_DISK"
-  read -r -p "Type the games disk path again to confirm erasing it: " games_confirm
-  [[ "$games_confirm" == "$GAMES_DISK" ]] || die "Games disk not confirmed."
+  disks+=("$GAMES_DISK")
+  role[$GAMES_DISK]=games
   PACSTRAP_PKGS+=(acl)
 fi
+for disk in "${disks[@]}"; do
+  seq[$disk]=$(cat "/sys/class/block/${disk##*/}/diskseq")
+  [[ ${seq[$disk]} =~ ^[0-9]+$ ]] || die "Cannot identify $disk."
+  action[$disk]=skip
+  read -r -p "Optional hardware sanitize for ${role[$disk]} disk $disk? [y/N] " confirm
+  case "$confirm" in
+    y|Y) plan_sanitize "$disk" ;;
+    n|N|'') ;;
+    *) die "Invalid answer." ;;
+  esac
+done
 
-verbose "Selected target disk:"
-lsblk "$TARGET_DISK"
-read -r -p "Partition $TARGET_DISK now? ALL DATA ON IT WILL BE LOST. [y/N] " part_confirm
-if [[ "$part_confirm" != [yY] ]]; then
-  die "Aborted by user."
-fi
-
+verbose "All data on the following disks will be lost:"
+for disk in "${disks[@]}"; do
+  verbose "${role[$disk]} disk, sanitize: ${action[$disk]}"
+  lsblk -d -o PATH,SIZE,MODEL,SERIAL "$disk"
+done
+read -r -p "Type ERASE to confirm this plan: " confirm
+[[ "$confirm" == ERASE ]] || die "Aborted by user."
+for disk in "${disks[@]}"; do
+  check_confirmed_disk "$disk" "${seq[$disk]}"
+  if [[ "${action[$disk]}" != skip ]]; then
+    expected_ctrl=${controller[$disk]}
+    expected_action=${action[$disk]}
+    plan_sanitize "$disk"
+    [[ "${controller[$disk]}" == "$expected_ctrl" && "${action[$disk]}" == "$expected_action" ]] ||
+      die "The confirmed sanitize plan changed."
+    run nvme sanitize "$expected_ctrl" -a "$expected_action"
+    check_nvme_sanitize "$expected_ctrl"
+  fi
+done
+check_confirmed_disk "$TARGET_DISK" "${seq[$TARGET_DISK]}"
 verbose "Partitioning $TARGET_DISK..."
 run sgdisk -o "$TARGET_DISK"
 run sgdisk -n 1:0:+1M -t 1:ef02 "$TARGET_DISK"
@@ -248,7 +244,7 @@ verbose "Installing the base system with pacstrap..."
 run pacstrap -K /mnt "${PACSTRAP_PKGS[@]}" "${UCODE}-ucode"
 
 if [[ "$HOST" == pc ]]; then
-  create_games_drive "$GAMES_DISK" "$TARGET_DISK" "$games_diskseq"
+  create_games_drive "$GAMES_DISK" "$TARGET_DISK" "${seq[$GAMES_DISK]}"
 fi
 
 # --- fstab -------------------------------------------------------------------
@@ -299,13 +295,13 @@ verbose "Staged 01-post-chroot.sh, lib.sh, env files and state.env."
 read -r -p "Run 01-post-chroot.sh inside arch-chroot now? [Y/n] " chroot_confirm
 if [[ "$chroot_confirm" == [nN] ]]; then
   verbose "Manual mode. To continue:"
-  verbose "  arch-chroot /mnt /root/install/01-post-chroot.sh"
+  verbose "  arch-chroot -S /mnt /root/install/01-post-chroot.sh"
   verbose "Afterwards: rm -rf /mnt/root/install, then umount -R /mnt and reboot."
   exit 0
 fi
 
 verbose "Entering chroot to run 01-post-chroot.sh..."
-if arch-chroot /mnt /root/install/01-post-chroot.sh; then
+if arch-chroot -S /mnt /root/install/01-post-chroot.sh; then
   run rm -rf "$STAGE_DIR"
   verbose "Removed staging files from /root/install."
   verbose "Installation complete. Next: umount -R /mnt && reboot"

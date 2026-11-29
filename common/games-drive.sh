@@ -3,26 +3,17 @@
 
 check_games_disk() {
   local disk=$1 system_disk=$2
-  [[ "$disk" =~ ^/dev/nvme[0-9]+n[0-9]+$ && -b "$disk" ]] ||
-    die "Select a whole NVMe namespace for the games drive."
+  check_install_disk "$disk"
   [[ ! "$disk" -ef "$system_disk" ]] || die "System and games disks must be different."
   [[ ! -e /dev/mapper/cryptgames ]] || die "The cryptgames mapping is already in use."
-  # Refuse mounted filesystems, swap, read-only media and active device-mapper
-  # holders. A wiped namespace can have no partition nodes yet.
-  if ! lsblk --json --tree -o NAME,TYPE,RO,MOUNTPOINTS "$disk" |
-    jq -e '[.. | objects | select(has("type"))] |
-      length > 0 and all(.[]; (.type == "disk" or .type == "part") and
-      (.ro == false or .ro == 0) and all(.mountpoints[]?; . == null))' >/dev/null; then
-    die "Games disk $disk is busy, read-only or could not be inspected."
-  fi
 }
 
 create_games_drive() {
   local disk=$1 system_disk=$2 expected_seq=$3 part="${1}p1"
   local key=/mnt/etc/luks-keys/cryptgames.key luks_uuid
-  check_games_disk "$disk" "$system_disk"
-  [[ "$(cat "/sys/class/block/${disk##*/}/diskseq")" == "$expected_seq" ]] ||
-    die "Games disk changed after confirmation."
+  [[ ! -e /dev/mapper/cryptgames && ! "$disk" -ef "$system_disk" ]] ||
+    die "Games target unavailable or mapping already open."
+  check_confirmed_disk "$disk" "$expected_seq"
   mountpoint -q /mnt || die "Target root is not mounted."
   [[ ! -e "$key" ]] || die "The target root already contains a games key."
   run sgdisk --clear --new=1:0:0 --typecode=1:8309 --change-name=1:games-luks "$disk"

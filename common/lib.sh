@@ -62,3 +62,40 @@ add_cache_server() {
   sed -i "/^\[core\]/,/^Include/ s|^Include.*|&\nCacheServer = ${CACHE_SERVER}|" "$conf"
   sed -i "/^\[extra\]/,/^Include/ s|^Include.*|&\nCacheServer = ${CACHE_SERVER}|" "$conf"
 }
+
+check_install_disk() {
+  local disk=$1
+  [[ "$disk" =~ ^/dev/nvme[0-9]+n[0-9]+$ && -b "$disk" ]] ||
+    die "Select a whole NVMe namespace."
+  # Refuse mounted filesystems, swap, read-only media and active device-mapper
+  # holders. A wiped namespace can have no partition nodes yet.
+  if ! lsblk --json --tree -o NAME,TYPE,RO,MOUNTPOINTS "$disk" |
+    jq -e '[.. | objects | select(has("type"))] |
+      length > 0 and all(.[]; (.type == "disk" or .type == "part") and
+      (.ro == false or .ro == 0) and all(.mountpoints[]?; . == null))' >/dev/null; then
+    die "Disk $disk is busy, read-only or could not be inspected."
+  fi
+}
+
+check_confirmed_disk() {
+  local disk=$1 expected_seq=$2
+  check_install_disk "$disk"
+  [[ "$(cat "/sys/class/block/${disk##*/}/diskseq")" == "$expected_seq" ]] ||
+    die "The disk at $disk changed after confirmation."
+}
+
+firmware_has_loader() {
+  LC_ALL=C awk -v uuid="$1" '
+    /^BootOrder:/ { order = "," tolower($2) "," }
+    /^Boot[[:xdigit:]]{4}\*/ {
+      line = tolower($0)
+      if (index(line, ",gpt," tolower(uuid) ",") &&
+          line ~ /\\efi\\systemd\\systemd-bootx64\.efi([)[:space:]]|$)/)
+        entry[tolower(substr($1, 5, 4))] = 1
+    }
+    END {
+      for (id in entry) if (index(order, "," id ",")) exit 0
+      exit 1
+    }
+  '
+}

@@ -2,7 +2,7 @@
 #
 # 01-post-chroot.sh - runs INSIDE the arch-chroot of the freshly installed
 # system. Normally invoked automatically by 00-pre-chroot.sh via:
-#   arch-chroot /mnt /root/install/01-post-chroot.sh
+#   arch-chroot -S /mnt /root/install/01-post-chroot.sh
 #
 # Expects lib.sh, defaults.env, host.env and state.env next to itself
 # (staged there by 00-pre-chroot.sh).
@@ -111,7 +111,10 @@ run reflector --save /etc/pacman.d/mirrorlist --protocol https \
 
 # --- bootloader --------------------------------------------------------------
 verbose "Installing systemd-boot."
-run bootctl install
+esp="${TARGET_DISK}p2"
+[[ "$(findmnt -nro MAJ:MIN --mountpoint /boot)" == "$(lsblk -dnro MAJ:MIN "$esp")" ]] ||
+  die "The selected system disk's ESP is not mounted at /boot."
+run bootctl --esp-path=/boot --variables=yes install
 
 LUKS_UUID=$(blkid -s UUID -o value "${TARGET_DISK}p3")
 SWAP_UUID=$(blkid -s UUID -o value "/dev/$VG_NAME/swap")
@@ -196,6 +199,14 @@ options $CMDLINE
 EOF
 fi
 
+# Verify the active EFI entry references this ESP, the installed loader and
+# a boot number actually present in BootOrder (an old same-name entry is insufficient).
+esp_uuid=$(blkid -s PARTUUID -o value "$esp")
+[[ -n "$esp_uuid" && -s /boot/EFI/systemd/systemd-bootx64.efi ]] || die "Missing ESP identity or loader."
+if ! LC_ALL=C efibootmgr -v | firmware_has_loader "$esp_uuid"; then
+  die "UEFI BootOrder has no active systemd-boot entry for $esp. Inspect efibootmgr -v before rebooting."
+fi
+
 # --- services ----------------------------------------------------------------
 verbose "Configuring services."
 run systemctl enable sshd.service NetworkManager.service fstrim.timer \
@@ -262,7 +273,7 @@ if [[ "$GAMING" == 1 ]]; then
   user_groups+=",gamemode"
 fi
 if [[ "$HOST" == pc ]]; then
-  user_groups+=",libvirt,kvm"
+  user_groups+=",libvirt,kvm,vboxusers"
 fi
 useradd_args=(-m -g users -G "$user_groups" -s /bin/zsh)
 if [[ -n "${USER_UID:-}" ]]; then
@@ -302,6 +313,22 @@ done
 if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
   run setpriv --reuid "$USERNAME" --regid users --init-groups \
     env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"
+fi
+
+# Bootstrap the AUR helper as the desktop user after sudo and passwd are set.
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  if ! pacman -Q yay >/dev/null 2>&1; then
+    verbose "Building yay. If sudo asks, enter the new password for '$USERNAME'."
+    run setpriv --reuid "$USERNAME" --regid users --init-groups \
+      env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -euc '
+        build_dir=$(mktemp -d)
+        cleanup() { rm -rf -- "$build_dir"; }
+        trap cleanup EXIT
+        cd "$build_dir"
+        git clone https://aur.archlinux.org/yay.git .
+        makepkg -si
+      '
+  fi
 fi
 
 verbose "Post-chroot setup complete."
