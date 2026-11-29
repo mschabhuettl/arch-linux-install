@@ -121,10 +121,12 @@ per host, see `hosts/nb-nee.env`.
 The `pc` and `nb` profiles share the development, serial, network and
 archive tools in `MATTHIAS_PKGS`, including btrfs-progs and Prism Launcher.
 Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
-fastfetch and dialog. They bootstrap yay as the new user and use it to install
-the Brother MFC-J5910DW CUPS driver. Select the printer connection in CUPS
-after login. Enter the new user password if sudo
-prompts during makepkg. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
+fastfetch and dialog. They bootstrap yay as the new user and install the
+Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
+for Powerlevel10k, Arduino IDE, cc65-git, code-features, code-marketplace,
+OrcaSlicer and Ventoy. The desktop also installs virtio-win for Windows guests.
+Select the printer connection in CUPS after login. Enter the new user password
+if sudo prompts during the build. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
 with DKMS modules alongside libvirt and virt-manager. It also installs
 guestfs-tools, hashcat and MediathekView. Both select Gamescope, MangoHud
 and GameMode. The desktop
@@ -139,8 +141,8 @@ after first login.
 
 The `mss` profile enables the packaged SSH agent socket and sets
 `SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It clones
-Oh My Zsh, zsh-autosuggestions and zsh-syntax-highlighting into the user's
-home. Configure and enable plugins in your own `.zshrc`.
+Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting and the Powerlevel10k
+theme into the user's home. Select your theme and plugins in your own `.zshrc`.
 
 Files under `system/users/<user>/` and `system/hosts/<host>/` are installed
 relative to `/etc`. Both personal profiles configure parallel make jobs and

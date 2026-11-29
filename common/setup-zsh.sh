@@ -12,3 +12,4 @@ checkout ohmyzsh/ohmyzsh .oh-my-zsh
 custom=.oh-my-zsh/custom
 checkout zsh-users/zsh-autosuggestions "$custom/plugins/zsh-autosuggestions"
 checkout zsh-users/zsh-syntax-highlighting "$custom/plugins/zsh-syntax-highlighting"
+checkout romkatv/powerlevel10k "$custom/themes/powerlevel10k"
