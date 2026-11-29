@@ -323,6 +323,22 @@ if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
     env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"
 fi
 
+# Bootstrap the AUR helper as the desktop user after sudo and passwd are set.
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  if ! pacman -Q yay >/dev/null 2>&1; then
+    verbose "Building yay. If sudo asks, enter the new password for '$USERNAME'."
+    run setpriv --reuid "$USERNAME" --regid users --init-groups \
+      env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -euc '
+        build_dir=$(mktemp -d)
+        cleanup() { rm -rf -- "$build_dir"; }
+        trap cleanup EXIT
+        cd "$build_dir"
+        git clone https://aur.archlinux.org/yay.git .
+        makepkg -si
+      '
+  fi
+fi
+
 # --- ssh hardening -----------------------------------------------------------
 # PasswordAuthentication is left commented out for now so you can copy files
 # over with a password during initial setup. Uncomment the line (or set it to

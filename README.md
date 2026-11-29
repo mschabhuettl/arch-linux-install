@@ -156,6 +156,10 @@ chroot step is run manually.
 
 ### Settings included for PC-Matthias and NB-Matthias
 
+Both personal profiles build and install `yay` from the AUR as the new desktop
+user. If sudo asks during `makepkg -si`, enter the password you just set for
+that user. This step requires access to the AUR and upstream build sources.
+
 Both personal profiles install the configured Oh My Zsh plugins, Powerlevel10k
 and the four MesloLGS NF font faces for Konsole. Shell dependencies are cloned
 as the desktop user on normal tracking branches. The Plymouth theme assets and
