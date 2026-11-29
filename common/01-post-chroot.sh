@@ -141,12 +141,6 @@ initrd  /initramfs-linux.img
 options $CMDLINE
 EOF
 
-cat > /boot/loader/entries/arch-fallback.conf <<EOF
-title   Arch Linux (fallback initramfs)
-linux   /vmlinuz-linux
-initrd  /initramfs-linux-fallback.img
-options $CMDLINE
-EOF
 verbose "Bootloader installed and configured."
 
 # --- package installation (single interactive transaction) -------------------
@@ -203,14 +197,18 @@ HOOKS=(${hooks[*]})
 MODULES=(${modules[*]})
 EOF
 
-if [[ "$GPU" == "nvidia" ]]; then
-  echo "options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp" \
-    > /etc/modprobe.d/nvidia-power-management.conf
-  verbose "NVIDIA power management modprobe options written."
-fi
-
 verbose "Generating initramfs (single pass)."
 run mkinitcpio -P
+[[ -s /boot/vmlinuz-linux && -s /boot/initramfs-linux.img ]] ||
+  die "Missing kernel or initramfs on the ESP after mkinitcpio."
+if [[ -s /boot/initramfs-linux-fallback.img ]]; then
+  cat > /boot/loader/entries/arch-fallback.conf <<EOF
+title   Arch Linux (fallback initramfs)
+linux   /vmlinuz-linux
+initrd  /initramfs-linux-fallback.img
+options $CMDLINE
+EOF
+fi
 
 # --- services ----------------------------------------------------------------
 verbose "Configuring services."
@@ -257,9 +255,6 @@ case "$POWER" in
     ;;
 esac
 
-if [[ "$GPU" == "nvidia" ]]; then
-  run systemctl enable nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service
-fi
 verbose "Services configured."
 
 if [[ "$HOST" == pc ]]; then

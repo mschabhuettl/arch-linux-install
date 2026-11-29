@@ -49,13 +49,12 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   applications, and the GPU / power / timesync packages selected by the host
   env.
 - mkinitcpio configured through `/etc/mkinitcpio.conf.d/90-install.conf`
-  (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules and
-  power management options on nvidia) with a single `mkinitcpio -P`.
+  (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules on nvidia) with a single `mkinitcpio -P`.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
   cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
   at boot and reflector.timer overridden via a systemd drop-in to run daily,
-  plus the per-host timesync and power daemon; NVIDIA suspend/resume services
-  on nvidia hosts.
+  plus the per-host timesync and power daemon. NVIDIA suspend/resume uses
+  the defaults supplied by the current driver packages.
 - sudo via a validated `/etc/sudoers.d/` drop-in, user creation with zsh,
   XDG user directories, pam_env XDG base dirs, KDE keyboard and locale
   defaults, root login over SSH disabled (password auth left on for initial
@@ -63,7 +62,7 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 ## Usage
 
-On the Arch live ISO (curl, tar and jq are already included, nothing to
+Boot the Arch live ISO in UEFI mode. On the ISO (curl, tar and jq are already included, nothing to
 install first):
 
 ```

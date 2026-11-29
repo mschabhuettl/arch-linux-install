@@ -41,6 +41,7 @@ fi
 source "$HOST_ENV"
 
 require_root
+[[ -d /sys/firmware/efi ]] || die "Boot the Arch ISO in UEFI mode for this systemd-boot installation."
 require_tools timedatectl nvme jq sgdisk cryptsetup pvcreate vgcreate \
   lvcreate lvreduce mkfs.ext4 mkfs.fat mkswap reflector pacstrap genfstab \
   arch-chroot lsblk udevadm partprobe
@@ -203,7 +204,7 @@ verbose "Partitioning of $TARGET_DISK complete."
 # --- LUKS + LVM --------------------------------------------------------------
 verbose "Setting up LVM on LUKS..."
 verbose "cryptsetup will ask you to set the passphrase (twice), then to unlock once."
-run cryptsetup luksFormat "${TARGET_DISK}p3" --batch-mode
+run cryptsetup luksFormat --type luks2 --batch-mode --verify-passphrase "${TARGET_DISK}p3"
 # --persistent writes the flags into the LUKS2 header, so sd-encrypt applies
 # them automatically on every boot (TRIM through dm-crypt + NVMe performance).
 run cryptsetup open "${TARGET_DISK}p3" cryptlvm \
