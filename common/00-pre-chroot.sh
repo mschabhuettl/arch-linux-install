@@ -44,7 +44,7 @@ require_root
 [[ -d /sys/firmware/efi ]] || die "Boot the Arch ISO in UEFI mode for this systemd-boot installation."
 require_tools timedatectl nvme jq sgdisk cryptsetup pvcreate vgcreate \
   lvcreate lvreduce mkfs.ext4 mkfs.fat mkswap reflector pacstrap genfstab \
-  arch-chroot lsblk udevadm partprobe loadkeys numfmt
+  arch-chroot lsblk udevadm partprobe loadkeys numfmt findmnt vgs blkid
 require_vars KEYMAP USERNAME VG_NAME TIMEZONE CACHE_SERVER REFLECTOR_COUNTRIES \
   SANITIZE_TIMEOUT PACSTRAP_PKGS HOSTNAME SWAP_SIZE ROOT_SIZE UCODE
 
@@ -158,6 +158,17 @@ for disk in "${disks[@]}"; do
   esac
 done
 
+# Check names used later by mount, cryptsetup and LVM before erasing a disk.
+mounts=$(findmnt -rn -o TARGET)
+if grep -Eq '^/mnt(/|$)' <<< "$mounts"; then
+  die "Unmount filesystems at or below /mnt before starting the installer."
+fi
+[[ ! -e /dev/mapper/cryptlvm ]] || die "The cryptlvm mapping is already in use."
+volume_groups=$(vgs --noheadings -o vg_name)
+if awk -v name="$VG_NAME" '$1 == name { found=1 } END { exit !found }' <<< "$volume_groups"; then
+  die "Volume group $VG_NAME already exists on the live system."
+fi
+
 verbose "All data on the following disks will be lost:"
 for disk in "${disks[@]}"; do
   verbose "${role[$disk]} disk, sanitize: ${action[$disk]}"
@@ -249,7 +260,12 @@ fi
 
 # --- fstab -------------------------------------------------------------------
 verbose "Generating fstab..."
-genfstab -U /mnt > /mnt/etc/fstab
+# genfstab enumerates swap for the whole live system. Keep the filesystems
+# mounted under /mnt and add only the swap LV created for this installation.
+swap_uuid=$(blkid -s UUID -o value "/dev/$VG_NAME/swap")
+[[ -n "$swap_uuid" ]] || die "Cannot identify the target swap LV."
+genfstab -U /mnt | awk 'NF && $1 !~ /^#/ && $3 != "swap"' > /mnt/etc/fstab
+printf 'UUID=%s\tnone\tswap\tdefaults\t0 0\n' "$swap_uuid" >> /mnt/etc/fstab
 run sed -i 's/relatime/noatime/g' /mnt/etc/fstab
 run sed -i '/\/boot/ s/fmask=[0-9]\{4\}/fmask=0137/; s/dmask=[0-9]\{4\}/dmask=0027/' /mnt/etc/fstab
 verbose "fstab written (noatime, ESP fmask=0137/dmask=0027)."
