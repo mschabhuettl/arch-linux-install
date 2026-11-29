@@ -39,11 +39,10 @@ create_games_drive() {
   run mkfs.ext4 -L games -m 0 /dev/mapper/cryptgames
   run mount --mkdir /dev/mapper/cryptgames /mnt/data/games
   # Resolve the games group in the installed system, not on the ISO.
-  run arch-chroot /mnt mkdir -p /data/games/SteamLibrary
-  run arch-chroot /mnt chown root:games /data/games /data/games/SteamLibrary
-  run arch-chroot /mnt chmod 2770 /data/games /data/games/SteamLibrary
+  run arch-chroot /mnt chown root:games /data/games
+  run arch-chroot /mnt chmod 2770 /data/games
   run arch-chroot /mnt setfacl -m g:games:rwx,m::rwx,o::---,d:u::rwx,d:g::rwx,d:g:games:rwx,d:m::rwx,d:o::--- \
-    /data/games /data/games/SteamLibrary
+    /data/games
   printf '\ncryptgames UUID=%s /etc/luks-keys/cryptgames.key luks\n' "$luks_uuid" >> /mnt/etc/crypttab
   # genfstab runs next, while this filesystem is mounted, and writes its UUID.
 }

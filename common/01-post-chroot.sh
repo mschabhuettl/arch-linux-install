@@ -329,6 +329,10 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
         makepkg -si
       '
   fi
+  verbose "Installing the Brother MFC-J5910DW CUPS driver."
+  run setpriv --reuid "$USERNAME" --regid users --init-groups \
+    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" \
+    yay -S --needed brother-mfc-j5910dw
 fi
 
 verbose "Post-chroot setup complete."

@@ -90,9 +90,9 @@ The games disk gets one GPT partition, a fresh LUKS2 container and ext4
 (label `games`, 0% reserved blocks). Set a new recovery passphrase when
 prompted. A fresh root-only key on the encrypted system volume unlocks
 `cryptgames` at boot. A header backup resides in `/root/luks-backups/`.
-The installer writes the new UUIDs to crypttab and fstab and creates an
-empty `/data/games/SteamLibrary` with inherited write access for the
-`games` group. Select this folder in Steam's Storage settings after login.
+The installer writes the new UUIDs to crypttab and fstab and grants the
+`games` group inherited write access under `/data/games`. Install Steam and
+create or select its library manually after login.
 No previous games key is needed to initialize the disk.
 
 ## Host configuration
@@ -109,7 +109,7 @@ Per-host switches in `hosts/<host>.env`:
 | `TIMESYNC`      | `timesyncd` or `chrony`                              |
 | `POWER`         | `ppd`, `tlp` or `tuned`               |
 | `MODULES_EXTRA` | Extra initramfs modules (e.g. NIC drivers)           |
-| `GAMING`        | Enable multilib, the shared Steam tools and the GameMode group |
+| `GAMING`        | Enable multilib, the shared gaming tools and the GameMode group |
 | `EXTRA_PKGS`    | Host-only packages, same transaction as the rest     |
 | `CMDLINE_EXTRA` | Appended to the kernel command line                  |
 
@@ -119,9 +119,13 @@ per host, see `hosts/nb-nee.env`.
 
 The `pc` and `nb` profiles share the development, serial, network and
 archive tools in `MATTHIAS_PKGS`, including btrfs-progs and Prism Launcher.
-Both bootstrap yay as the new user. Enter the new user password if sudo
+Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
+fastfetch and dialog. They bootstrap yay as the new user and use it to install
+the Brother MFC-J5910DW CUPS driver. Select the printer connection in CUPS
+after login. Enter the new user password if sudo
 prompts during makepkg. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
-with DKMS modules alongside libvirt. Both select Steam, Gamescope, MangoHud
+with DKMS modules alongside libvirt and virt-manager. It also installs
+guestfs-tools, hashcat and MediathekView. Both select Gamescope, MangoHud
 and GameMode. The desktop
 requests the NVIDIA 32-bit driver and the notebook requests the Mesa/Radeon
 drivers explicitly.
