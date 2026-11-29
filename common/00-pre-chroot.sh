@@ -268,11 +268,10 @@ run install -m 600 "$SCRIPT_DIR/defaults.env" "$STAGE_DIR/defaults.env"
 run install -m 600 "$HOST_ENV" "$STAGE_DIR/host.env"
 # Include only the layers selected for this installation. Archive private
 # modes for new files and preserve the executable bit of tracked scripts.
-for layer in common user host; do
+for layer in common user; do
   case "$layer" in
     common) source_dir="$REPO_DIR/home/common" ;;
     user)   source_dir="$REPO_DIR/home/users/$USERNAME" ;;
-    host)   source_dir="$REPO_DIR/home/hosts/$HOST" ;;
   esac
   if [[ -d "$source_dir" ]]; then
     run tar --create --file="$STAGE_DIR/home-$layer.tar" --mode='go-rwx' \

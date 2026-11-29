@@ -170,21 +170,7 @@ fi
 
 # --- initramfs (write all configs first, rebuild once) -----------------------
 verbose "Configuring mkinitcpio."
-hooks=(base systemd)
-if [[ -f "$SCRIPT_DIR/etc/plymouth/plymouthd.conf" ]]; then
-  # Pinned theme assets; the upstream install/build scripts are unnecessary.
-  theme_revision=b71cdf589b389c367a66dba129712388b528f484
-  theme_dir=$(mktemp -d)
-  run git -C "$theme_dir" init -q
-  run git -C "$theme_dir" fetch -q --depth=1 https://github.com/murkl/plymouth-theme-arch-os.git "$theme_revision"
-  run git -C "$theme_dir" checkout -q --detach "$theme_revision"
-  run install -d /usr/share/plymouth/themes/arch-os
-  run install -m644 "$theme_dir"/src/*.png "$theme_dir/src/arch-os.plymouth" /usr/share/plymouth/themes/arch-os/
-  run install -Dm644 "$theme_dir/LICENSE" /usr/share/licenses/plymouth-theme-arch-os/LICENSE
-  run rm -rf -- "$theme_dir"
-  hooks+=(plymouth)
-fi
-hooks+=(autodetect microcode modconf)
+hooks=(base systemd autodetect microcode modconf)
 if [[ "$USE_KMS_HOOK" -eq 1 ]]; then
   hooks+=(kms)
 fi
@@ -303,7 +289,7 @@ EOF
 
 # --- user configuration ------------------------------------------------------
 # Root reads the staged archives. Only the new user writes into their home.
-for layer in common user host; do
+for layer in common user; do
   archive="$SCRIPT_DIR/home-$layer.tar"
   if [[ -f "$archive" ]]; then
     verbose "Applying $layer home configuration for '$USERNAME'."
@@ -318,35 +304,5 @@ if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
     env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"
 fi
 
-# Bootstrap the AUR helper as the desktop user after sudo and passwd are set.
-if [[ "$HOST" == pc || "$HOST" == nb ]]; then
-  if ! pacman -Q yay >/dev/null 2>&1; then
-    verbose "Building yay. If sudo asks, enter the new password for '$USERNAME'."
-    run setpriv --reuid "$USERNAME" --regid users --init-groups \
-      env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -euc '
-        build_dir=$(mktemp -d)
-        cleanup() { rm -rf -- "$build_dir"; }
-        trap cleanup EXIT
-        cd "$build_dir"
-        git clone https://aur.archlinux.org/yay.git .
-        makepkg -si
-      '
-  fi
-fi
-
-# --- ssh hardening -----------------------------------------------------------
-# PasswordAuthentication is left commented out for now so you can copy files
-# over with a password during initial setup. Uncomment the line (or set it to
-# no) once your public key is deployed to lock SSH down to key-only logins.
-verbose "Writing SSH drop-in (password login still enabled for initial setup)."
-run install -d -m 755 /etc/ssh/sshd_config.d
-cat > /etc/ssh/sshd_config.d/10-hardening.conf <<'EOF'
-# PasswordAuthentication no
-PermitRootLogin no
-EOF
-
 verbose "Post-chroot setup complete."
-verbose "Reminder: SSH password login is still ON. After deploying your key to"
-verbose "/home/$USERNAME/.ssh/authorized_keys, uncomment PasswordAuthentication no"
-verbose "in /etc/ssh/sshd_config.d/10-hardening.conf and restart sshd."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."

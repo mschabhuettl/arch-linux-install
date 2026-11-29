@@ -1,9 +1,0 @@
-[PlasmaViews][Panel 28]
-alignment=132
-floating=0
-shell=org.kde.plasma.desktop
-
-[PlasmaViews][Panel 28][Defaults]
-maxLength=3360
-minLength=3360
-thickness=46

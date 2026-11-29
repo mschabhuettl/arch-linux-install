@@ -1,3 +1,0 @@
-.nofail
-load-module module-combine-sink sink_name=combined
-set-default-sink combined

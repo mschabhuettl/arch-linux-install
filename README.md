@@ -57,8 +57,7 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   the defaults supplied by the current driver packages.
 - sudo via a validated `/etc/sudoers.d/` drop-in, user creation with zsh,
   XDG user directories, pam_env XDG base dirs, KDE keyboard and locale
-  defaults, root login over SSH disabled (password auth left on for initial
-  setup, ready to switch to key-only).
+  defaults. SSH server access follows the packaged OpenSSH configuration.
 
 ## Usage
 
@@ -127,81 +126,24 @@ drivers explicitly.
 
 ## Personal configuration
 
-Place selected files under `home/`, with the same relative path they should
-have in the new user's home directory. The installer applies these layers in
-order after creating the user. If a path occurs in multiple layers, the last
-layer replaces the entire file. Missing layers are skipped.
+The shared KDE defaults are the Austrian keyboard layout in `kxkbrc` and
+the regional formats in `plasma-localerc`. Configure the desktop in Plasma
+after first login.
 
-| Directory | Applies to | Example |
-| --- | --- | --- |
-| `home/common/` | Every host, including NB-Nicola | `.config/kxkbrc` and `.config/plasma-localerc` |
-| `home/users/mss/` | PC-Matthias and NB-Matthias | `.zshrc` |
-| `home/hosts/pc/` | PC-Matthias only | `.config/pulse/default.pa` |
-| `home/hosts/nb/` | NB-Matthias only | Laptop-specific KDE settings |
+The `mss` profile enables the packaged SSH agent socket and sets
+`SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It clones
+Oh My Zsh, zsh-autosuggestions and zsh-syntax-highlighting into the user's
+home. Configure and enable plugins in your own `.zshrc`.
 
-For example, from the repository root on a configured machine, copy your
-reviewed shell settings with:
-
-```sh
-install -Dm644 ~/.zshrc home/users/mss/.zshrc
-```
-
-This repository is public. Review files for tokens, passwords and private
-paths before committing. The shared files set KDE keyboard and regional defaults. The mss profile
-enables the OpenSSH agent socket for that user.
-New files are owned by the installed user and private to that user.
-The usual live-ISO installer command also applies these profiles when the
-chroot step is run manually.
-
-### Settings included for PC-Matthias and NB-Matthias
-
-Both personal profiles build and install `yay` from the AUR as the new desktop
-user. If sudo asks during `makepkg -si`, enter the password you just set for
-that user. This step requires access to the AUR and upstream build sources.
-
-Both personal profiles install the configured Oh My Zsh plugins, Powerlevel10k
-and the four MesloLGS NF font faces for Konsole. Shell dependencies are cloned
-as the desktop user on normal tracking branches. The Plymouth theme assets and
-the fonts come from pinned upstream revisions. Installing these profiles
-requires GitHub access from the chroot.
-
-Plasma restores the panel and tray, keyboard shortcuts, Dolphin preferences,
-Konsole profile, Breeze Dark and KWin settings for each machine. A fresh login
-creates its own Plasma activity. The PC also restores its window rules, four
-virtual desktops, 46-pixel panel, power settings and the captured disabled
-automatic screen lock. The notebook keeps its own panel and single desktop.
-
-The repository-maintained files under `system/users/<user>/` and
-`system/hosts/<host>/` are installed relative to `/etc` after pacman and
-before rebuilding the initramfs. These include parallel make jobs, the two
-gaming sysctls, and Plymouth. Both personal machines use the captured Baloo
-and PulseAudio service overrides. The PC uses a virtual PulseAudio output
-named `combined` as its default, combining locally available sound cards.
-It also provisions libvirt/KVM, masks power-profiles-daemon and selects Tuned's
+Files under `system/users/<user>/` and `system/hosts/<host>/` are installed
+relative to `/etc`. Both personal profiles configure parallel make jobs and
+the split-lock sysctl. The desktop sets up libvirt/KVM and Tuned's
 `virtual-host` profile. The notebook uses TLP.
-
-**Optional monitor layout.** From the extracted installer directory on the
-live ISO, run this before starting the installer. Supply the matching archive
-from a backup drive. Use `nb` and the NB archive for the notebook.
-
-```sh
-./tools/import-display.sh pc /path/to/arch-config-PC-Matthias.example.tar.gz
-```
-
-This stages just the monitor layout locally for the host. It is ignored by
-Git. Without it, KWin detects the monitors at first login. VM disks, storage
-keys, custom mount tables, app credentials and user data require separate
-backups. The package inventory is not replayed as an install manifest.
 
 ## Notes
 
-- SSH root login is disabled (`PermitRootLogin no`). Password authentication
-  is left enabled for initial file transfers; `PasswordAuthentication no` sits
-  commented out in `/etc/ssh/sshd_config.d/10-hardening.conf`. After deploying
-  your public key, uncomment it and restart sshd to go key-only.
 - pacman runs interactively by design; answer its prompts.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
   and continue manually via `arch-chroot /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).
-- The personal PC and notebook use Plymouth with the Arch OS theme and the
-  Plymouth initramfs hook. Other host profiles keep the base boot setup.
+- Plymouth is installed as a package. Configure its theme and boot integration manually.
