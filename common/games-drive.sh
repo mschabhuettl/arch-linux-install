@@ -43,6 +43,7 @@ create_games_drive() {
   run arch-chroot /mnt chmod 2770 /data/games
   run arch-chroot /mnt setfacl -m g:games:rwx,m::rwx,o::---,d:u::rwx,d:g::rwx,d:g:games:rwx,d:m::rwx,d:o::--- \
     /data/games
+  run arch-chroot /mnt mkdir -p /data/games/SteamLibrary
   printf '\ncryptgames UUID=%s /etc/luks-keys/cryptgames.key luks\n' "$luks_uuid" >> /mnt/etc/crypttab
   # genfstab runs next, while this filesystem is mounted, and writes its UUID.
 }

@@ -90,9 +90,10 @@ The games disk gets one GPT partition, a fresh LUKS2 container and ext4
 (label `games`, 0% reserved blocks). Set a new recovery passphrase when
 prompted. A fresh root-only key on the encrypted system volume unlocks
 `cryptgames` at boot. A header backup resides in `/root/luks-backups/`.
-The installer writes the new UUIDs to crypttab and fstab and grants the
-`games` group inherited write access under `/data/games`. Install Steam and
-create or select its library manually after login.
+The installer writes the new UUIDs to crypttab and fstab, grants the
+`games` group inherited write access under `/data/games` and creates an empty
+`/data/games/SteamLibrary`. After login, install Steam and select that folder
+in its Storage settings.
 No previous games key is needed to initialize the disk.
 
 ## Host configuration
