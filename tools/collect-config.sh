@@ -6,6 +6,11 @@ if (( EUID == 0 )); then
   exit 1
 fi
 
+if (( $# > 1 )) || { (( $# == 1 )) && [[ $1 != --downloads ]]; }; then
+  echo "Usage: ${0##*/} [--downloads]" >&2
+  exit 2
+fi
+
 umask 077
 shopt -s nullglob
 config=${XDG_CONFIG_HOME:-"$HOME/.config"}
@@ -79,6 +84,17 @@ for src in /etc/{fstab,crypttab,environment,pacman.conf} \
     printf '%s\n' "${src/#"$HOME"/\~}"
   fi
 done > "$out/inventory/review-separately.txt"
+
+if [[ ${1:-} == --downloads ]]; then
+  mkdir -p -- "$HOME/Downloads"
+  archive=$(mktemp --suffix=.tar.gz "$HOME/Downloads/arch-config-${node_name%%.*}.XXXXXXXX")
+  if tar -C "$HOME" -czf "$archive" "${out##*/}"; then
+    printf 'Archive: %s\n' "$archive"
+    exit 0
+  fi
+  rm -f -- "$archive"
+  exit 1
+fi
 
 printf 'Review the files in %s and remove private values or unwanted files.\n' "$out"
 printf 'After review, create the archive with:\n  tar -C %q -czf %q %q\n' \
