@@ -73,22 +73,32 @@ run timedatectl set-timezone "$TIMEZONE"
 run timedatectl set-ntp true
 
 # --- secure erase ------------------------------------------------------------
+# nvme-cli 3 groups Identify and Get Log subcommands into plugins.
+if nvme id version >/dev/null 2>&1; then
+  nvme_list_ns=(id ns-list)
+  nvme_id_ctrl=(id ctrl)
+  nvme_sanitize_log=(log sanitize)
+else
+  nvme_list_ns=(list-ns)
+  nvme_id_ctrl=(id-ctrl)
+  nvme_sanitize_log=(sanitize-log)
+fi
+
 check_nvme_sanitize() {
   local device="$1"
   local deadline=$(( SECONDS + SANITIZE_TIMEOUT ))
-  local output sprog sstat status
+  local output prog_lo prog_hi stat_lo stat_hi sprog sstat status
   while true; do
-    if ! output=$(nvme sanitize-log "$device" 2>/dev/null); then
+    # The log starts with two little-endian 16-bit fields, SPROG and SSTAT.
+    if ! output=$(nvme "${nvme_sanitize_log[@]}" "$device" --raw-binary | od -An -tx1); then
       die "Failed to read sanitize log for $device."
     fi
-    # Parse the human-readable output: its "Sanitize Progress (SPROG)" and
-    # "Sanitize Status (SSTAT)" lines are stable across nvme-cli versions,
-    # unlike the JSON key names. SPROG is decimal, SSTAT is hex (e.g. 0x101).
-    sprog=$(sed -n 's/.*Sanitize Progress.*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' <<<"$output")
-    sstat=$(sed -n 's/.*Sanitize Status.*:[[:space:]]*\(0x[0-9a-fA-F][0-9a-fA-F]*\).*/\1/p' <<<"$output")
-    if [[ -z "$sprog" || -z "$sstat" ]]; then
+    read -r prog_lo prog_hi stat_lo stat_hi _ <<< "$output"
+    if [[ -z "$stat_hi" ]]; then
       die "Could not read SPROG/SSTAT from sanitize log for $device."
     fi
+    sprog=$(( 16#$prog_hi$prog_lo ))
+    sstat="0x$stat_hi$stat_lo"
     # SSTAT bits 2:0 - 1: completed, 2: in progress, 3: failed,
     # 4: completed (no-deallocate). SPROG 65535 means 100%.
     status=$(( sstat & 0x7 ))
@@ -123,10 +133,10 @@ plan_sanitize() {
   ctrl=${matches[0]}
   [[ "$(< "$ctrl/transport")" == pcie ]] || die "Refusing subsystem sanitize on a fabric."
   ctrl="/dev/${ctrl##*/}"
-  nvme list-ns "$ctrl" --all -o json |
+  nvme "${nvme_list_ns[@]}" "$ctrl" --all -o json |
     jq -e --argjson id "$nsid" '[.nsid_list[].nsid] == [$id]' >/dev/null ||
     die "Cannot verify a single allocated namespace for $disk. Secure erase can be skipped."
-  caps=$(nvme id-ctrl "$ctrl" -o json | jq -er '.sanicap | numbers')
+  caps=$(nvme "${nvme_id_ctrl[@]}" "$ctrl" -o json | jq -er '.sanicap | numbers')
   if (( caps & 1 )); then
     action[$disk]=start-crypto-erase
   elif (( caps & 2 )); then
@@ -161,10 +171,10 @@ for disk in "${disks[@]}"; do
   seq[$disk]=$(cat "/sys/class/block/${disk##*/}/diskseq")
   [[ ${seq[$disk]} =~ ^[0-9]+$ ]] || die "Cannot identify $disk."
   action[$disk]=skip
-  read -r -p "Optional hardware sanitize for ${role[$disk]} disk $disk? [y/N] " confirm
+  read -r -p "Hardware sanitize for ${role[$disk]} disk $disk? [Y/n] " confirm
   case "$confirm" in
-    y|Y) plan_sanitize "$disk" ;;
-    n|N|'') ;;
+    ''|y|Y) plan_sanitize "$disk" ;;
+    n|N) ;;
     *) die "Invalid answer." ;;
   esac
 done

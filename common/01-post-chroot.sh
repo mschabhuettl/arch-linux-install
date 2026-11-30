@@ -271,6 +271,9 @@ fi
 verbose "Configuring sudo (wheel group) via /etc/sudoers.d/ drop-in."
 sudoers_tmp=$(mktemp)
 echo '%wheel ALL=(ALL:ALL) ALL' > "$sudoers_tmp"
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  echo 'Defaults!/usr/bin/pacman passwd_timeout=0' >> "$sudoers_tmp"
+fi
 run visudo -cf "$sudoers_tmp"
 run install -m 0440 "$sudoers_tmp" /etc/sudoers.d/10-wheel
 rm -f "$sudoers_tmp"
@@ -373,14 +376,14 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   fi
   aur_pkgs=(
     brother-mfc-j5910dw plymouth-theme-arch-os ttf-meslo-nerd-font-powerlevel10k
-    arduino-ide-bin cc65-git code-features code-marketplace orca-slicer ventoy-bin
+    arduino-ide-bin cc65-git code-features code-marketplace orca-slicer-bin ventoy-bin
   )
   if [[ "$HOST" == pc ]]; then
     aur_pkgs+=(virtio-win)
   fi
   verbose "Installing AUR packages for $HOST."
   run setpriv --reuid "$USERNAME" --regid users --init-groups \
-    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" \
+    env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" USER="$USERNAME" LOGNAME="$USERNAME" \
     yay -S --needed "${aur_pkgs[@]}"
 fi
 
