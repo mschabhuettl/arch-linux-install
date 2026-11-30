@@ -75,7 +75,7 @@ add_cache_server() {
       print
       if (managed && mode == "home-network") print "Include = " home_include
       if (managed && (mode == "static" || mode == "install")) {
-        if (preferred != "" && preferred != shared) print "CacheServer = " preferred
+        if (mode == "static" && preferred != "" && preferred != shared) print "CacheServer = " preferred
         print "CacheServer = " shared
       }
       next

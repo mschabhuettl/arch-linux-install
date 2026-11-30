@@ -33,13 +33,15 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   the requested action before the next step starts. Type `n` to skip all four
   steps for that drive. Its partitions and filesystems will still be recreated.
   The installer checks support for the entire sequence on every selected erase
-  target before the final `ERASE` confirmation. Each target must be the only
-  allocated namespace on a local PCIe subsystem with one visible controller.
+  target before the final `ERASE` confirmation. The four-step sequence then
+  starts immediately. Each target must be the only allocated namespace on a
+  local PCIe subsystem with one visible controller.
 - GPT partitioning of the target namespace device: 1M BIOS boot (ef02),
   1G EFI system partition, remainder LUKS2 (8309).
 - LUKS2 with `--allow-discards` and the two no-workqueue performance flags
   persisted in the header, LVM on top (swap, root, home; 256M left
-  unallocated for e2scrub snapshots), ext4 with labels, FAT32 ESP.
+  unallocated for e2scrub snapshots), ext4 with labels, FAT32 ESP. Enter the
+  system passphrase once to set it and a second time to unlock the new volume.
 - CacheServer entries and reflector mirrorlist for the live system, then
   `pacstrap` and an fstab with `noatime`.
 - Stages `01-post-chroot.sh` plus its env files into `/mnt/root/install` and
@@ -85,9 +87,10 @@ main; put a tag or commit in the archive URL instead if you ever need a
 fixed revision.
 
 At the chroot prompt, press Enter to run `01-post-chroot.sh`. After a
-successful installation, press Enter at the reboot prompt to unmount
-`/mnt` recursively and reboot. Enter `n` to keep the target mounted for
-inspection. If unmounting fails, the installer exits to the live ISO.
+successful installation, press Enter at the final prompt to unmount
+`/mnt` recursively and power off the machine. Enter `n` to keep the
+target mounted for inspection. If unmounting fails, the installer exits
+to the live ISO.
 
 ### Desktop games drive
 
@@ -95,9 +98,11 @@ The `pc` install recreates a separate NVMe games disk. Confirm both disk
 roles before partitioning, even when you skip optional hardware sanitize.
 
 The games disk gets one GPT partition, a fresh LUKS2 container and ext4
-(label `games`, 0% reserved blocks). Set a new recovery passphrase when
-prompted. A fresh root-only key on the encrypted system volume unlocks
-`cryptgames` at boot. A header backup resides in `/root/luks-backups/`.
+(label `games`, 0% reserved blocks). The installer creates a random keyfile
+at `/etc/luks-keys/cryptgames.key` on the encrypted system volume. This is the
+only key for `cryptgames` and unlocks it automatically at boot. To retain
+access to the games disk after losing the system disk, keep an external
+encrypted backup of the keyfile. The LUKS header backup is in `/root/luks-backups/`.
 The installer writes the new UUIDs to crypttab and fstab, grants the
 `games` group inherited write access under `/data/games` and creates an empty
 `/data/games/SteamLibrary`. After login, install Steam and select that folder
@@ -164,10 +169,14 @@ your commit author name and email to save them in your personal Git config,
 or press Enter to configure the identity later.
 
 The `mss` profile enables the packaged SSH agent socket and sets
-`SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It clones
-Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting and the Powerlevel10k
-theme into the user's home. Konsole opens `Profile 1` by default with
-`/bin/zsh` and the installed MesloLGS NF font at 16 pt.
+`SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It runs the
+official Oh My Zsh installer as the desktop user with `--unattended --keep-zshrc`.
+A fresh account gets the upstream `~/.zshrc` with the `robbyrussell` theme
+and the `git` plugin. Existing checkouts get the same template if their
+`~/.zshrc` is missing. The setup also installs zsh-autosuggestions,
+zsh-syntax-highlighting and Powerlevel10k under `~/.oh-my-zsh/custom`.
+Konsole opens `Profile 1` by default with `/bin/zsh` and the installed
+MesloLGS NF font at 16 pt.
 To use your existing Powerlevel10k prompt, restore your own `~/.zshrc`
 and `~/.p10k.zsh` after installation. The former selects the theme and
 plugins and sources the latter for the prompt layout.
@@ -176,25 +185,31 @@ Files under `system/users/<user>/` and `system/hosts/<host>/` are installed
 relative to `/etc`. Both personal profiles configure parallel make jobs and
 the split-lock sysctl and set `vm.max_map_count = 2147483642` for gaming.
 Both personal profiles grant serial port access via
-`uucp` for Arduino, pySerial and screen. The desktop selects Tuned's `virtual-host` profile. The notebook uses TLP.
+`uucp` for Arduino and pySerial. The desktop selects Tuned's `virtual-host` profile. The notebook uses TLP.
 
 For `mss` on `pc` and `nb`, a PulseAudio user-service drop-in limits GStreamer
 discovery to the selected audio plugins and gives PulseAudio its own plugin cache.
 
 ### Pacoloco at home
 
-The PC and notebook assume they are at home during installation and after
-each boot until you explicitly enable verification. Pacman tries these
-servers in order, including when a VPN is connected or the notebook is away:
+During installation, both personal profiles use the shared LAN cache.
+After setup, pacman tries the servers below in order until you explicitly
+enable verification, including while a VPN is connected or the notebook is away.
 
-| Machine | First cache | Second cache | Fallback |
+| Machine and phase | First cache | Second cache | Fallback |
 | --- | --- | --- | --- |
-| PC-Matthias | `192.168.160.103:9129` | `192.168.112.103:9129` | HTTPS mirrors |
-| NB-Matthias | `192.168.112.103:9129` | — | HTTPS mirrors |
+| PC and notebook during installation (ISO and chroot) | `192.168.112.103:9129` | — | HTTPS mirrors |
+| Installed PC | `192.168.160.103:9129` | `192.168.112.103:9129` | HTTPS mirrors |
+| Installed notebook | `192.168.112.103:9129` | — | HTTPS mirrors |
 
 This applies to packages from `core`, `extra` and enabled `multilib`, including
 repository dependencies installed by yay. Repository databases come from the
 mirrors. AUR build sources use the URLs from each package's PKGBUILD.
+
+Both `pacstrap` and the chroot use the live ISO's network. The installer
+copies the PC's VLAN 160 profile into the target after the main pacman
+transaction. NetworkManager activates it at boot. After boot, use
+`ip -4 route get 192.168.160.103` to check the route.
 
 To enable verification on a particular machine, wait until it is installed
 and connected to the home LAN or Wi-Fi. Run

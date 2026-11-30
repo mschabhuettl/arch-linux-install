@@ -42,7 +42,7 @@ source "$HOST_ENV"
 
 require_root
 [[ -d /sys/firmware/efi ]] || die "Boot the Arch ISO in UEFI mode for this systemd-boot installation."
-require_tools timedatectl nvme jq sgdisk cryptsetup pvcreate vgcreate \
+require_tools timedatectl nvme python3 jq sgdisk cryptsetup pvcreate vgcreate \
   lvcreate lvreduce mkfs.ext4 mkfs.fat mkswap reflector pacstrap genfstab \
   arch-chroot lsblk udevadm partprobe loadkeys numfmt findmnt vgs blkid
 require_vars KEYMAP USERNAME VG_NAME TIMEZONE CACHE_SERVER REFLECTOR_COUNTRIES \
@@ -161,6 +161,23 @@ read_erase_plan() {
   printf -v result '%s\t%s' "$ctrl" "$geometry"
 }
 
+format_nvme() {
+  # ERASE already confirmed the selected disk. nvme format --force also drops
+  # O_EXCL, so retain our own exclusive namespace claim until nvme exits.
+  python3 -I - "$@" <<'PY'
+import os
+import sys
+
+disk = sys.argv[1]
+try:
+    claim = os.open(disk, os.O_RDONLY | os.O_EXCL)
+except OSError as error:
+    sys.exit(f"Cannot exclusively open {disk}: {error.strerror}")
+os.set_inheritable(claim, True)
+os.execvp("nvme", ["nvme", "format", disk, "--force", *sys.argv[2:]])
+PY
+}
+
 erase_nvme() {
   local disk=$1 disk_seq=$2 plan=$3 ctrl flbas dps action current_plan
   read -r ctrl flbas dps <<< "$plan"
@@ -173,7 +190,7 @@ erase_nvme() {
     read_erase_plan "$disk" current_plan
     [[ "$current_plan" == "$plan" ]] || die "The confirmed erase plan changed for $disk."
     if [[ "$action" == format ]]; then
-      run nvme format "$disk" "${format_args[@]}"
+      run format_nvme "$disk" "${format_args[@]}"
       run udevadm settle
     else
       run nvme sanitize "$ctrl" -a "$action"
@@ -268,8 +285,8 @@ verbose "Partitioning of $TARGET_DISK complete."
 
 # --- LUKS + LVM --------------------------------------------------------------
 verbose "Setting up LVM on LUKS..."
-verbose "cryptsetup will ask you to set the passphrase (twice), then to unlock once."
-run cryptsetup luksFormat --type luks2 --batch-mode --verify-passphrase "${TARGET_DISK}p3"
+verbose "Enter the system passphrase once to set it, then again to unlock the volume."
+run cryptsetup luksFormat --type luks2 --batch-mode "${TARGET_DISK}p3"
 # --persistent writes the flags into the LUKS2 header, so sd-encrypt applies
 # them automatically on every boot (TRIM through dm-crypt + NVMe performance).
 run cryptsetup open "${TARGET_DISK}p3" cryptlvm \
@@ -411,7 +428,7 @@ read -r -p "Run 01-post-chroot.sh inside arch-chroot now? [Y/n] " chroot_confirm
 if [[ "$chroot_confirm" == [nN] ]]; then
   verbose "Manual mode. To continue:"
   verbose "  arch-chroot -S /mnt /root/install/01-post-chroot.sh"
-  verbose "Afterwards: rm -rf /mnt/root/install, then umount -R /mnt and reboot."
+  verbose "After the chroot succeeds, run: rm -rf /mnt/root/install && umount -R /mnt && poweroff"
   exit 0
 fi
 
@@ -428,11 +445,11 @@ else
 fi
 
 verbose "Installation complete."
-if read -r -p "Unmount /mnt and reboot now? [Y/n] " reboot_confirm &&
-  [[ -z "$reboot_confirm" || ${reboot_confirm,,} == y || ${reboot_confirm,,} == yes ]]; then
+if read -r -p "Unmount /mnt and power off now? [Y/n] " poweroff_confirm &&
+  [[ -z "$poweroff_confirm" || ${poweroff_confirm,,} == y || ${poweroff_confirm,,} == yes ]]; then
   cd /
   run umount -R /mnt
-  run reboot
+  run poweroff
 else
-  verbose "To reboot later, run: umount -R /mnt && reboot"
+  verbose "To power off later, run: umount -R /mnt && poweroff"
 fi

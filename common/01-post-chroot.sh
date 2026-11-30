@@ -159,7 +159,8 @@ EOF
   pkgs+=("${GAMING_PKGS[@]}")
 fi
 if [[ "$HOST" == pc || "$HOST" == nb ]]; then
-  run env SYSTEMD_OFFLINE=1 bash "$SCRIPT_DIR/setup-home-cache.sh" "$HOST"
+  # All package downloads in the chroot still use the live ISO's network.
+  add_cache_server /etc/pacman.conf install
 else
   add_cache_server /etc/pacman.conf
 fi
@@ -422,6 +423,9 @@ EOF
   if ! lsinitcpio /boot/initramfs-linux.img | grep -E '^(\./|/)?usr/share/plymouth/themes/arch-os/arch-os\.plymouth$' > /dev/null; then
     die "The normal initramfs does not contain the Arch OS Plymouth theme."
   fi
+
+  # Package installation is complete. Set up cache selection for the first boot.
+  run env SYSTEMD_OFFLINE=1 bash "$SCRIPT_DIR/setup-home-cache.sh" "$HOST"
 fi
 
 verbose "Post-chroot setup complete."
