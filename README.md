@@ -25,12 +25,16 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 - Apply the console keymap before passwords. Select the disks by role, check
   their size and usage, and confirm the complete plan with model and serial.
-  Hardware sanitization defaults to yes for each selected NVMe disk. Enter
-  selects crypto erase when supported, otherwise block erase. Enter `n` to
-  skip sanitization for that disk. The installer requires a single allocated
-  namespace on a local PCIe subsystem with one visible controller. If the
-  initial checks fail, the installer stops before erasing any disk. Type `ERASE` at
-  the final disk summary to start the confirmed plan.
+  Press Enter at each drive prompt to run the full four-step erase on that drive:
+  Format NVM with cryptographic erase (`SES=2`), Sanitize Crypto Erase,
+  Sanitize Block Erase, then Format NVM with cryptographic erase (`SES=2`).
+  Both formats preserve the selected namespace's LBA format, metadata placement
+  and protection settings. Each Sanitize must report successful completion of
+  the requested action before the next step starts. Type `n` to skip all four
+  steps for that drive. Its partitions and filesystems will still be recreated.
+  The installer checks support for the entire sequence on every selected erase
+  target before the final `ERASE` confirmation. Each target must be the only
+  allocated namespace on a local PCIe subsystem with one visible controller.
 - GPT partitioning of the target namespace device: 1M BIOS boot (ef02),
   1G EFI system partition, remainder LUKS2 (8309).
 - LUKS2 with `--allow-discards` and the two no-workqueue performance flags
@@ -126,6 +130,7 @@ the new account's UID (`id -u`).
 
 The `pc` and `nb` profiles share the development, serial, network and
 archive tools in `MATTHIAS_PKGS`, including btrfs-progs and Prism Launcher.
+Both install the KDE network applications individually to omit KDE Connect.
 Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
 fastfetch and dialog. They bootstrap yay as the new user and install the
 Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
@@ -250,7 +255,7 @@ The direct DHCP profile for `enp5s0` is available for manual activation.
 The other two Ethernet ports use DHCP when connected. Libvirt autostarts
 `default` (NAT on `virbr0`, `192.168.122.0/24`) and `nwbridge` (guests on
 `bridge0`). Firewalld uses the public zone for the LAN and transfer VLAN,
-with SSH, KDE Connect and the DHCPv6 client service enabled. The NAT bridge
+with SSH and the DHCPv6 client service enabled. The NAT bridge
 uses the libvirt zone. After boot, check the active links with
 `nmcli connection show --active`, the VM networks with
 `virsh -c qemu:///system net-list --all` and zone membership with
