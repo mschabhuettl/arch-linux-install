@@ -54,26 +54,33 @@ require_vars() {
   done
 }
 
-# Keep the profile's preferred cache ahead of the shared cache on retries.
+# Keep managed entries in sync when retrying or changing the live ISO profile.
 add_cache_server() {
-  local conf=$1 tmp
+  local conf=$1 mode=${2:-static} tmp
   tmp=$(mktemp "${conf}.XXXXXX")
-  awk -v shared="$CACHE_SERVER" -v preferred="${PREFERRED_CACHE_SERVER:-}" '
+  awk -v shared="$CACHE_SERVER" -v preferred="${PREFERRED_CACHE_SERVER:-}" \
+      -v pc="$PC_CACHE_SERVER" -v mode="$mode" '
+    BEGIN { wifi_include = "/etc/pacman.d/home-wifi-cache/*/cache.conf" }
+    function value(line) {
+      sub(/^[^=]*=[[:blank:]]*/, "", line)
+      sub(/[[:blank:]]+$/, "", line)
+      return line
+    }
     /^[[:blank:]]*\[/ {
       managed = /^[[:blank:]]*\[(core|extra)\][[:blank:]]*$/ ||
-                (preferred != "" && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
+                ((preferred != "" || mode != "static") && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
       print
-      if (managed) {
+      if (managed && mode == "home-wifi") print "Include = " wifi_include
+      if (managed && mode == "static") {
         if (preferred != "" && preferred != shared) print "CacheServer = " preferred
         print "CacheServer = " shared
       }
       next
     }
+    managed && /^[[:blank:]]*Include[[:blank:]]*=/ && value($0) == wifi_include { next }
     managed && /^[[:blank:]]*CacheServer[[:blank:]]*=/ {
-      url = $0
-      sub(/^[^=]*=[[:blank:]]*/, "", url)
-      sub(/[[:blank:]]+$/, "", url)
-      if (url == shared || url == preferred) next
+      url = value($0)
+      if (url == shared || url == preferred || (mode != "static" && url == pc)) next
     }
     { print }
   ' "$conf" > "$tmp"

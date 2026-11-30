@@ -262,8 +262,12 @@ run mkfs.fat -F32 -n ESP "${TARGET_DISK}p2"
 run mount -t vfat -o fmask=0137,dmask=0027 --mkdir "${TARGET_DISK}p2" /mnt/boot
 
 # --- package mirrors & base install ------------------------------------------
-verbose "Adding CacheServer entries to the live system's pacman.conf."
-add_cache_server /etc/pacman.conf
+if [[ "$HOST" == nb ]]; then
+  # The live ISO has no enrolled NetworkManager home profile.
+  add_cache_server /etc/pacman.conf mirrors-only
+else
+  add_cache_server /etc/pacman.conf
+fi
 
 verbose "Updating mirrorlist with reflector."
 run reflector --save /etc/pacman.d/mirrorlist --protocol https \
@@ -299,6 +303,9 @@ run install -m 700 "$SCRIPT_DIR/01-post-chroot.sh" "$STAGE_DIR/01-post-chroot.sh
 run install -m 600 "$SCRIPT_DIR/lib.sh" "$STAGE_DIR/lib.sh"
 run install -m 600 "$SCRIPT_DIR/defaults.env" "$STAGE_DIR/defaults.env"
 run install -m 600 "$HOST_ENV" "$STAGE_DIR/host.env"
+if [[ "$HOST" == nb ]]; then
+  run install -m 755 "$SCRIPT_DIR/setup-notebook-cache.sh" "$SCRIPT_DIR/pacman-home-wifi" "$STAGE_DIR/"
+fi
 # Include only the layers selected for this installation. Archive private
 # modes for new files and preserve the executable bit of tracked scripts.
 for layer in common user; do

@@ -180,6 +180,20 @@ The PC tries the package cache at `192.168.160.103:9129` first for
 the normal mirrors. The live ISO and chroot use their existing network.
 After boot, the PC reaches the preferred address over VLAN 160.
 
+NB-Matthias uses the regular HTTPS mirrors from the live ISO onwards. After
+joining your home Wi-Fi, run `sudo /usr/local/sbin/pacman-home-wifi --trust-current`
+once. This records the active NetworkManager profile UUID locally. For new
+pacman transactions, NetworkManager enables the cache at `192.168.112.103`
+when the IPv4 route to it uses that connected WPA Personal Wi-Fi profile.
+Other Wi-Fi profiles, Ethernet and VPN routes use the regular mirrors.
+If the profile is recreated, register it again at home. Finish an ongoing
+download before switching networks: pacman reads its configuration at startup.
+
+To update an existing NB-Matthias from this checkout, run
+`sudo bash common/setup-notebook-cache.sh` before registering the home
+profile. Check the current cache with `pacman-conf --repo core CacheServer`.
+An empty result means the normal mirrors are in use.
+
 On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
 `enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).
 Before disk setup, the installer reads the permanent MAC of `enp5s0`.

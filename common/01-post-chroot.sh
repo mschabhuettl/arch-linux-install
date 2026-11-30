@@ -158,7 +158,11 @@ EOF
   fi
   pkgs+=("${GAMING_PKGS[@]}")
 fi
-add_cache_server /etc/pacman.conf
+if [[ "$HOST" == nb ]]; then
+  run bash "$SCRIPT_DIR/setup-notebook-cache.sh"
+else
+  add_cache_server /etc/pacman.conf
+fi
 run pacman -Syyu --needed "${pkgs[@]}"
 
 # Install selected /etc files without changing existing directories.
