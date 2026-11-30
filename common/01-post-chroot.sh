@@ -322,6 +322,23 @@ for layer in common user; do
   fi
 done
 
+if [[ "$HOST" == pc ]]; then
+  user_home="/home/$USERNAME"
+  vm_dir="$user_home/VMs"
+  run install -d -o "$USERNAME" -g users -m 0700 "$vm_dir" "$vm_dir/disks" "$vm_dir/isos"
+  run setfacl -m u:libvirt-qemu:--x,g::---,m::--x,o::--- "$user_home"
+  run setfacl -m u:libvirt-qemu:rwx,g::---,m::rwx,o::---,d:u::rwx,d:u:libvirt-qemu:rwx,d:g::---,d:m::rwx,d:o::--- \
+    "$vm_dir" "$vm_dir/disks" "$vm_dir/isos"
+
+  run install -d -o "$USERNAME" -g users -m 0700 "$user_home/.config/libvirt"
+  run install -o "$USERNAME" -g users -m 0600 /dev/stdin "$user_home/.config/libvirt/libvirt.conf" \
+    <<< 'uri_default = "qemu:///system"'
+  run mkdir -p /var/lib/libvirt/images /etc/libvirt/storage/autostart
+  for pool in default ISOs VMs; do
+    run ln -sfn "../$pool.xml" "/etc/libvirt/storage/autostart/$pool.xml"
+  done
+fi
+
 if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
   run setpriv --reuid "$USERNAME" --regid users --init-groups \
     env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"

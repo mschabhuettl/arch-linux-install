@@ -317,6 +317,25 @@ if [[ "$HOST" == pc ]]; then
   bridge_profile="$profiles_dir/bridge0.nmconnection"
   [[ -f "$bridge_profile" ]] || die "Missing bridge0 profile."
   printf '\n[ethernet]\ncloned-mac-address=%s\n' "$bridge_mac" >> "$bridge_profile"
+
+  # Store pool identities with the staged files so retries reuse the same UUIDs.
+  pool_dir="$STAGE_DIR/etc/libvirt/storage"
+  run mkdir -p "$pool_dir"
+  for pool in default ISOs VMs; do
+    case "$pool" in
+      default) target=/var/lib/libvirt/images ;;
+      ISOs)    target="/home/$USERNAME/VMs/isos" ;;
+      VMs)     target="/home/$USERNAME/VMs/disks" ;;
+    esac
+    IFS= read -r pool_uuid < /proc/sys/kernel/random/uuid
+    cat > "$pool_dir/$pool.xml" <<EOF
+<pool type='dir'>
+  <name>$pool</name>
+  <uuid>$pool_uuid</uuid>
+  <target><path>$target</path></target>
+</pool>
+EOF
+  done
 fi
 if [[ "$USERNAME" == mss ]]; then
   run install -m 600 "$SCRIPT_DIR/setup-zsh.sh" "$STAGE_DIR/setup-zsh.sh"

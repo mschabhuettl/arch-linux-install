@@ -170,6 +170,12 @@ uses the libvirt zone. After boot, check the active links with
 `virsh -c qemu:///system net-list --all` and zone membership with
 `sudo firewall-cmd --get-active-zones`.
 
+On the desktop, `virsh uri` defaults to `qemu:///system`. The directory
+pools `default` (`/var/lib/libvirt/images`), `ISOs` (`~/VMs/isos`) and
+`VMs` (`~/VMs/disks`) autostart with locally generated UUIDs. The QEMU
+account can traverse the home directory and has inherited read/write access
+in the VM tree. Check the result after boot with `virsh pool-list --all --details`.
+
 ## Notes
 
 - pacman runs interactively by design; answer its prompts.
