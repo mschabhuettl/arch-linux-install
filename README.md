@@ -168,10 +168,12 @@ your commit author name and email to save them in your personal Git config,
 or press Enter to configure the identity later.
 
 The `mss` profile enables the packaged SSH agent socket and sets
-`SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It clones
-Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting and the Powerlevel10k
-theme into the user's home. If `~/.zshrc` is missing, the installer creates
-one that loads Oh My Zsh so `omz update` works in a fresh interactive Zsh.
+`SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It runs the
+official Oh My Zsh installer as the desktop user with `--unattended --keep-zshrc`.
+A fresh account gets the upstream `~/.zshrc` with the `robbyrussell` theme
+and the `git` plugin. Existing checkouts get the same template if their
+`~/.zshrc` is missing. The setup also installs zsh-autosuggestions,
+zsh-syntax-highlighting and Powerlevel10k under `~/.oh-my-zsh/custom`.
 Konsole opens `Profile 1` by default with `/bin/zsh` and the installed
 MesloLGS NF font at 16 pt.
 To use your existing Powerlevel10k prompt, restore your own `~/.zshrc`
