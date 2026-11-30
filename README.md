@@ -172,8 +172,8 @@ the split-lock sysctl and set `vm.max_map_count = 2147483642` for gaming.
 Both personal profiles grant serial port access via
 `uucp` for Arduino, pySerial and screen. The desktop selects Tuned's `virtual-host` profile. The notebook uses TLP.
 
-On `nb`, a PulseAudio user-service drop-in limits GStreamer discovery to
-the selected audio plugins and gives PulseAudio its own plugin cache.
+For `mss` on `pc` and `nb`, a PulseAudio user-service drop-in limits GStreamer
+discovery to the selected audio plugins and gives PulseAudio its own plugin cache.
 
 On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
 `enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).

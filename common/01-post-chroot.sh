@@ -338,7 +338,7 @@ fi
 
 # --- user configuration ------------------------------------------------------
 # Root reads the staged archives. Only the new user writes into their home.
-for layer in common user host; do
+for layer in common user; do
   archive="$SCRIPT_DIR/home-$layer.tar"
   if [[ -f "$archive" ]]; then
     verbose "Applying $layer home configuration for '$USERNAME'."
