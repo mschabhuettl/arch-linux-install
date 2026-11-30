@@ -87,9 +87,10 @@ main; put a tag or commit in the archive URL instead if you ever need a
 fixed revision.
 
 At the chroot prompt, press Enter to run `01-post-chroot.sh`. After a
-successful installation, press Enter at the reboot prompt to unmount
-`/mnt` recursively and reboot. Enter `n` to keep the target mounted for
-inspection. If unmounting fails, the installer exits to the live ISO.
+successful installation, press Enter at the final prompt to unmount
+`/mnt` recursively and power off the machine. Enter `n` to keep the
+target mounted for inspection. If unmounting fails, the installer exits
+to the live ISO.
 
 ### Desktop games drive
 
@@ -184,7 +185,7 @@ Files under `system/users/<user>/` and `system/hosts/<host>/` are installed
 relative to `/etc`. Both personal profiles configure parallel make jobs and
 the split-lock sysctl and set `vm.max_map_count = 2147483642` for gaming.
 Both personal profiles grant serial port access via
-`uucp` for Arduino, pySerial and screen. The desktop selects Tuned's `virtual-host` profile. The notebook uses TLP.
+`uucp` for Arduino and pySerial. The desktop selects Tuned's `virtual-host` profile. The notebook uses TLP.
 
 For `mss` on `pc` and `nb`, a PulseAudio user-service drop-in limits GStreamer
 discovery to the selected audio plugins and gives PulseAudio its own plugin cache.

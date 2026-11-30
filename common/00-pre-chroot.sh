@@ -428,7 +428,7 @@ read -r -p "Run 01-post-chroot.sh inside arch-chroot now? [Y/n] " chroot_confirm
 if [[ "$chroot_confirm" == [nN] ]]; then
   verbose "Manual mode. To continue:"
   verbose "  arch-chroot -S /mnt /root/install/01-post-chroot.sh"
-  verbose "Afterwards: rm -rf /mnt/root/install, then umount -R /mnt and reboot."
+  verbose "After the chroot succeeds, run: rm -rf /mnt/root/install && umount -R /mnt && poweroff"
   exit 0
 fi
 
@@ -445,11 +445,11 @@ else
 fi
 
 verbose "Installation complete."
-if read -r -p "Unmount /mnt and reboot now? [Y/n] " reboot_confirm &&
-  [[ -z "$reboot_confirm" || ${reboot_confirm,,} == y || ${reboot_confirm,,} == yes ]]; then
+if read -r -p "Unmount /mnt and power off now? [Y/n] " poweroff_confirm &&
+  [[ -z "$poweroff_confirm" || ${poweroff_confirm,,} == y || ${poweroff_confirm,,} == yes ]]; then
   cd /
   run umount -R /mnt
-  run reboot
+  run poweroff
 else
-  verbose "To reboot later, run: umount -R /mnt && reboot"
+  verbose "To power off later, run: umount -R /mnt && poweroff"
 fi
