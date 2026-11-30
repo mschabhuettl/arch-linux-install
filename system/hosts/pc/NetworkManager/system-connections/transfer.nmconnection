@@ -10,7 +10,7 @@ flags=1
 
 [ipv4]
 method=manual
-address1=192.168.160.101/24
+address1=192.168.160.100/24
 never-default=true
 
 [ipv6]

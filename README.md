@@ -260,7 +260,7 @@ enrolled machine, run `sudo /usr/local/sbin/pacman-home-cache`.
 ### PC network and virtual machines
 
 On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
-`enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).
+`enp5s0` and VLAN 160 (`transfer`, `192.168.160.100/24`, no default route).
 Before disk setup, the installer reads the permanent MAC of `enp5s0`.
 It assigns that MAC to `bridge0` and uses it for the DHCPv4 client ID, so
 the router can reuse the physical port's DHCP reservation after a reinstall.
