@@ -15,19 +15,20 @@ create_games_drive() {
     die "Games target unavailable or mapping already open."
   check_confirmed_disk "$disk" "$expected_seq"
   mountpoint -q /mnt || die "Target root is not mounted."
-  [[ ! -e "$key" ]] || die "The target root already contains a games key."
+  [[ ! -e "$key" && ! -L "$key" ]] || die "The target root already contains a games key."
+  # Create and persist the sole unlock credential on the encrypted system root.
+  run install -d -m 0700 /mnt/etc/luks-keys /mnt/root/luks-backups
+  (umask 077; run dd if=/dev/urandom of="$key" bs=64 count=1 iflag=fullblock conv=excl status=none)
+  [[ "$(stat -c %s "$key")" == 64 ]] || die "Incomplete games keyfile."
+  run chmod 0400 "$key"
+  run sync -f "$key"
+
   run sgdisk --clear --new=1:0:0 --typecode=1:8309 --change-name=1:games-luks "$disk"
   run partprobe "$disk"
   run udevadm settle
   [[ -b "$part" ]] || die "Missing games partition $part."
 
-  verbose "Set a new recovery passphrase for the games drive."
-  run cryptsetup luksFormat --type luks2 --batch-mode --verify-passphrase "$part"
-  run install -d -m 0700 /mnt/etc/luks-keys /mnt/root/luks-backups
-  (umask 077; run dd if=/dev/urandom of="$key" bs=64 count=1 iflag=fullblock conv=excl status=none)
-  run chmod 0400 "$key"
-  verbose "Enter the new games passphrase once to enroll its automatic unlock key."
-  run cryptsetup luksAddKey "$part" "$key"
+  run cryptsetup luksFormat --type luks2 --batch-mode --key-file "$key" "$part"
   run cryptsetup open --test-passphrase --key-file "$key" "$part"
   run cryptsetup open --key-file "$key" --allow-discards --perf-no_read_workqueue \
     --perf-no_write_workqueue --persistent "$part" cryptgames
@@ -44,6 +45,6 @@ create_games_drive() {
   run arch-chroot /mnt setfacl -m g:games:rwx,m::rwx,o::---,d:u::rwx,d:g::rwx,d:g:games:rwx,d:m::rwx,d:o::--- \
     /data/games
   run arch-chroot /mnt mkdir -p /data/games/SteamLibrary
-  printf '\ncryptgames UUID=%s /etc/luks-keys/cryptgames.key luks\n' "$luks_uuid" >> /mnt/etc/crypttab
+  printf '\ncryptgames UUID=%s /etc/luks-keys/cryptgames.key luks,headless=yes\n' "$luks_uuid" >> /mnt/etc/crypttab
   # genfstab runs next, while this filesystem is mounted, and writes its UUID.
 }

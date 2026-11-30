@@ -33,13 +33,15 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   the requested action before the next step starts. Type `n` to skip all four
   steps for that drive. Its partitions and filesystems will still be recreated.
   The installer checks support for the entire sequence on every selected erase
-  target before the final `ERASE` confirmation. Each target must be the only
-  allocated namespace on a local PCIe subsystem with one visible controller.
+  target before the final `ERASE` confirmation. The four-step sequence then
+  starts immediately. Each target must be the only allocated namespace on a
+  local PCIe subsystem with one visible controller.
 - GPT partitioning of the target namespace device: 1M BIOS boot (ef02),
   1G EFI system partition, remainder LUKS2 (8309).
 - LUKS2 with `--allow-discards` and the two no-workqueue performance flags
   persisted in the header, LVM on top (swap, root, home; 256M left
-  unallocated for e2scrub snapshots), ext4 with labels, FAT32 ESP.
+  unallocated for e2scrub snapshots), ext4 with labels, FAT32 ESP. Enter the
+  system passphrase once to set it and a second time to unlock the new volume.
 - CacheServer entries and reflector mirrorlist for the live system, then
   `pacstrap` and an fstab with `noatime`.
 - Stages `01-post-chroot.sh` plus its env files into `/mnt/root/install` and
@@ -95,9 +97,11 @@ The `pc` install recreates a separate NVMe games disk. Confirm both disk
 roles before partitioning, even when you skip optional hardware sanitize.
 
 The games disk gets one GPT partition, a fresh LUKS2 container and ext4
-(label `games`, 0% reserved blocks). Set a new recovery passphrase when
-prompted. A fresh root-only key on the encrypted system volume unlocks
-`cryptgames` at boot. A header backup resides in `/root/luks-backups/`.
+(label `games`, 0% reserved blocks). The installer creates a random keyfile
+at `/etc/luks-keys/cryptgames.key` on the encrypted system volume. This is the
+only key for `cryptgames` and unlocks it automatically at boot. To retain
+access to the games disk after losing the system disk, keep an external
+encrypted backup of the keyfile. The LUKS header backup is in `/root/luks-backups/`.
 The installer writes the new UUIDs to crypttab and fstab, grants the
 `games` group inherited write access under `/data/games` and creates an empty
 `/data/games/SteamLibrary`. After login, install Steam and select that folder
@@ -195,6 +199,11 @@ servers in order, including when a VPN is connected or the notebook is away:
 This applies to packages from `core`, `extra` and enabled `multilib`, including
 repository dependencies installed by yay. Repository databases come from the
 mirrors. AUR build sources use the URLs from each package's PKGBUILD.
+
+Both `pacstrap` and the chroot use the live ISO's network during installation.
+The PC's installed NetworkManager profile for VLAN 160 takes effect after
+boot. During a download, use `ip -4 route get 192.168.160.103` on the live ISO
+to see the route and `ss -ntp` to see which peer pacman is actually using.
 
 To enable verification on a particular machine, wait until it is installed
 and connected to the home LAN or Wi-Fi. Run
