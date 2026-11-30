@@ -364,7 +364,7 @@ if arch-chroot -S /mnt /root/install/01-post-chroot.sh; then
 else
   error_message "01-post-chroot.sh failed inside the chroot."
   error_message "The staged files are kept at /mnt/root/install."
-  error_message "Fix the problem, then continue manually with: arch-chroot /mnt"
+  error_message "Fix the problem, then continue manually with: arch-chroot -S /mnt"
   error_message "Note: 01-post-chroot.sh is not idempotent; re-run only the missing steps."
   exit 1
 fi

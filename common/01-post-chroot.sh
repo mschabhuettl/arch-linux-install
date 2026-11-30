@@ -339,6 +339,19 @@ if [[ "$HOST" == pc ]]; then
   done
 fi
 
+if [[ "$USERNAME" == mss ]]; then
+  git_user=(setpriv --reuid "$USERNAME" --regid users --init-groups
+    env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" git config --global)
+  read -r -p "Git commit author name for $USERNAME (Enter to configure later): " author_name
+  if [[ -n "$author_name" ]]; then
+    read -r -p "Git commit email (Enter to skip both): " author_email
+    if [[ -n "$author_email" ]]; then
+      "${git_user[@]}" user.name "$author_name"
+      "${git_user[@]}" user.email "$author_email"
+    fi
+  fi
+fi
+
 if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
   run setpriv --reuid "$USERNAME" --regid users --init-groups \
     env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"

@@ -126,7 +126,8 @@ Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
 fastfetch and dialog. They bootstrap yay as the new user and install the
 Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
 for Powerlevel10k, Arduino IDE, cc65-git, code-features, code-marketplace,
-OrcaSlicer and Ventoy. The desktop also installs virtio-win for Windows guests.
+OrcaSlicer and Ventoy. Both profiles pair cc65-git with the VICE emulator
+from the official repositories. The desktop also installs virtio-win for Windows guests.
 Select the printer connection in CUPS after login. Enter the new user password
 if sudo prompts during the build. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
 with DKMS modules alongside libvirt and virt-manager. It also installs
@@ -140,6 +141,10 @@ drivers explicitly.
 The shared KDE defaults are the Austrian keyboard layout in `kxkbrc` and
 the regional formats in `plasma-localerc`. Configure the desktop in Plasma
 after first login.
+
+For `mss`, new Git repositories start on `main`. During installation, enter
+your commit author name and email to save them in your personal Git config,
+or press Enter to configure the identity later.
 
 The `mss` profile enables the packaged SSH agent socket and sets
 `SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It clones
