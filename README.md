@@ -175,6 +175,11 @@ Both personal profiles grant serial port access via
 For `mss` on `pc` and `nb`, a PulseAudio user-service drop-in limits GStreamer
 discovery to the selected audio plugins and gives PulseAudio its own plugin cache.
 
+The PC tries the package cache at `192.168.160.103:9129` first for
+`core`, `extra` and enabled `multilib`, then `192.168.112.103:9129` and
+the normal mirrors. The live ISO and chroot use their existing network.
+After boot, the PC reaches the preferred address over VLAN 160.
+
 On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
 `enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).
 Before disk setup, the installer reads the permanent MAC of `enp5s0`.

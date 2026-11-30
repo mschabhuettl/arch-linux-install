@@ -98,9 +98,6 @@ verbose "Setting root password."
 run passwd
 
 # --- pacman / mirrors on the target system -----------------------------------
-verbose "Adding CacheServer entries to pacman.conf."
-add_cache_server /etc/pacman.conf
-
 verbose "Updating mirrorlist with reflector."
 run reflector --save /etc/pacman.d/mirrorlist --protocol https \
   --country "$REFLECTOR_COUNTRIES" --latest 5 --sort age
@@ -161,6 +158,7 @@ EOF
   fi
   pkgs+=("${GAMING_PKGS[@]}")
 fi
+add_cache_server /etc/pacman.conf
 run pacman -Syyu --needed "${pkgs[@]}"
 
 # Install selected /etc files without changing existing directories.

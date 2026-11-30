@@ -54,13 +54,31 @@ require_vars() {
   done
 }
 
-# Insert a CacheServer line after the Include line of the [core] and [extra]
-# sections. CACHE_SERVER contains literal \$repo/\$arch which pacman expands
-# itself; sed treats $ in the replacement as a literal character.
+# Keep the profile's preferred cache ahead of the shared cache on retries.
 add_cache_server() {
-  local conf="$1"
-  sed -i "/^\[core\]/,/^Include/ s|^Include.*|&\nCacheServer = ${CACHE_SERVER}|" "$conf"
-  sed -i "/^\[extra\]/,/^Include/ s|^Include.*|&\nCacheServer = ${CACHE_SERVER}|" "$conf"
+  local conf=$1 tmp
+  tmp=$(mktemp "${conf}.XXXXXX")
+  awk -v shared="$CACHE_SERVER" -v preferred="${PREFERRED_CACHE_SERVER:-}" '
+    /^[[:blank:]]*\[/ {
+      managed = /^[[:blank:]]*\[(core|extra)\][[:blank:]]*$/ ||
+                (preferred != "" && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
+      print
+      if (managed) {
+        if (preferred != "" && preferred != shared) print "CacheServer = " preferred
+        print "CacheServer = " shared
+      }
+      next
+    }
+    managed && /^[[:blank:]]*CacheServer[[:blank:]]*=/ {
+      url = $0
+      sub(/^[^=]*=[[:blank:]]*/, "", url)
+      sub(/[[:blank:]]+$/, "", url)
+      if (url == shared || url == preferred) next
+    }
+    { print }
+  ' "$conf" > "$tmp"
+  chmod --reference="$conf" "$tmp"
+  mv -f -- "$tmp" "$conf"
 }
 
 check_install_disk() {
