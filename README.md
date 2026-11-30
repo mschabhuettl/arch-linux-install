@@ -175,6 +175,69 @@ Both personal profiles grant serial port access via
 For `mss` on `pc` and `nb`, a PulseAudio user-service drop-in limits GStreamer
 discovery to the selected audio plugins and gives PulseAudio its own plugin cache.
 
+### Pacoloco at home
+
+The PC and notebook assume they are at home during installation and after
+each boot until you explicitly enable verification. Pacman tries these
+servers in order, including when a VPN is connected or the notebook is away:
+
+| Machine | First cache | Second cache | Fallback |
+| --- | --- | --- | --- |
+| PC-Matthias | `192.168.160.103:9129` | `192.168.112.103:9129` | HTTPS mirrors |
+| NB-Matthias | `192.168.112.103:9129` | — | HTTPS mirrors |
+
+This applies to packages from `core`, `extra` and enabled `multilib`, including
+repository dependencies installed by yay. Repository databases come from the
+mirrors. AUR build sources use the URLs from each package's PKGBUILD.
+
+To enable verification on a particular machine, wait until it is installed
+and connected to the home LAN or Wi-Fi. Run
+`ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_ed25519_key.pub` on the trusted
+NAS console. On the PC or notebook, run this command and enter the `SHA256:…`
+field at the local prompt:
+
+```sh
+sudo /usr/local/sbin/pacman-home-cache --trust-nas
+```
+
+The first successful check switches that machine to verified cache selection
+across reboots. Cancelling the first enrollment or entering the wrong
+fingerprint keeps the static configuration. Once enrolled, pacman uses public
+mirrors when no cache qualifies. The NAS proves its identity without an SSH login.
+Pacoloco serves packages over HTTP in both modes. Repeat enrollment at home
+if the NAS host key changes.
+
+On the PC, the preferred cache uses the directly connected `transfer` VLAN
+160 on `bridge0`. The second cache uses the LAN route over `bridge0`. The PC
+can verify the NAS at `192.168.160.103:22` directly. If SSH is unavailable
+there, a successful check of `192.168.112.2:22` over the same parent bridge
+can confirm the home network. A different host key on the transfer address
+excludes that cache. The PC checks each package route separately when the
+kernel reports route or policy-rule changes, including changes made outside
+NetworkManager. A VPN can take over one path while the other continues to
+serve packages. If neither qualifies, new transactions use the mirrors.
+
+The notebook enables only the
+`192.168.112.103:9129` cache when that address and the NAS at
+`192.168.112.2:22` use the same active Ethernet or WPA Wi-Fi connection.
+Pacman reads its configuration at startup, so finish a running transaction
+before switching networks.
+
+To apply the change to an existing installation, run these commands from this
+checkout at home. Use `nb` in place of `pc` on NB-Matthias.
+
+```sh
+sudo bash common/setup-home-cache.sh pc &&
+  sudo pacman -Syu --needed python-paramiko
+```
+
+Check the selected cache URLs in priority order with
+`pacman-conf --repo core CacheServer`. Empty output means regular mirrors,
+including while a network change is being checked. To repeat a check on an
+enrolled machine, run `sudo /usr/local/sbin/pacman-home-cache`.
+
+### PC network and virtual machines
+
 On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
 `enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).
 Before disk setup, the installer reads the permanent MAC of `enp5s0`.

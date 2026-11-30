@@ -98,9 +98,6 @@ verbose "Setting root password."
 run passwd
 
 # --- pacman / mirrors on the target system -----------------------------------
-verbose "Adding CacheServer entries to pacman.conf."
-add_cache_server /etc/pacman.conf
-
 verbose "Updating mirrorlist with reflector."
 run reflector --save /etc/pacman.d/mirrorlist --protocol https \
   --country "$REFLECTOR_COUNTRIES" --latest 5 --sort age
@@ -160,6 +157,11 @@ Include = /etc/pacman.d/mirrorlist
 EOF
   fi
   pkgs+=("${GAMING_PKGS[@]}")
+fi
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  run env SYSTEMD_OFFLINE=1 bash "$SCRIPT_DIR/setup-home-cache.sh" "$HOST"
+else
+  add_cache_server /etc/pacman.conf
 fi
 run pacman -Syyu --needed "${pkgs[@]}"
 

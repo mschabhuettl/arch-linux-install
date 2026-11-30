@@ -1,0 +1,59 @@
+#!/usr/bin/python3 -I
+"""Refresh the desktop cache when VPNs or other tools change IPv4 routing."""
+import errno
+import os
+import selectors
+import socket
+import subprocess
+import time
+
+
+GATE = "/usr/local/sbin/pacman-home-cache"
+# RTMGRP_LINK | RTMGRP_IPV4_IFADDR | RTMGRP_IPV4_ROUTE | RTMGRP_IPV4_RULE
+ROUTE_GROUPS = 0x01 | 0x10 | 0x40 | 0x80
+
+
+def kernel_change(sock):
+    try:
+        # Each kernel multicast datagram prompts the same fresh route lookup.
+        return sock.recvfrom(1)[1][0] == 0
+    except OSError as error:
+        if error.errno == errno.ENOBUFS:  # Lost notifications require a fresh check.
+            return True
+        raise
+
+
+def monitor(sock):
+    with selectors.DefaultSelector() as events:
+        events.register(sock, selectors.EVENT_READ)
+        subprocess.run([GATE, "monitor", "pre-down"], check=True)
+        deadline = time.monotonic()  # Recheck once after subscribing, even on restart.
+        check = None
+        while True:
+            timeout = None
+            if deadline is not None and check is None:
+                timeout = max(0, deadline - time.monotonic())
+            for key, _ in events.select(timeout):
+                if key.fileobj is sock:
+                    if kernel_change(sock):
+                        if deadline is None:
+                            subprocess.run([GATE, "monitor", "pre-down"], check=True)
+                        deadline = time.monotonic() + 0.3
+                else:
+                    events.unregister(key.fd)
+                    os.close(key.fd)
+                    if check.wait() != 0:
+                        raise RuntimeError("Home cache refresh failed")
+                    check = None
+
+            # Coalesce routing bursts and run at most one full check at a time.
+            if check is None and deadline is not None and time.monotonic() >= deadline:
+                check = subprocess.Popen([GATE, "monitor", "up"])
+                events.register(os.pidfd_open(check.pid), selectors.EVENT_READ)
+                deadline = None
+
+
+if __name__ == "__main__":
+    with socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE) as sock:
+        sock.bind((0, ROUTE_GROUPS))
+        monitor(sock)

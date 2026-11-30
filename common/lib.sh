@@ -54,13 +54,44 @@ require_vars() {
   done
 }
 
-# Insert a CacheServer line after the Include line of the [core] and [extra]
-# sections. CACHE_SERVER contains literal \$repo/\$arch which pacman expands
-# itself; sed treats $ in the replacement as a literal character.
+# Keep managed entries in sync when retrying or changing the live ISO profile.
 add_cache_server() {
-  local conf="$1"
-  sed -i "/^\[core\]/,/^Include/ s|^Include.*|&\nCacheServer = ${CACHE_SERVER}|" "$conf"
-  sed -i "/^\[extra\]/,/^Include/ s|^Include.*|&\nCacheServer = ${CACHE_SERVER}|" "$conf"
+  local conf=$1 mode=${2:-static} tmp
+  tmp=$(mktemp "${conf}.XXXXXX")
+  awk -v shared="$CACHE_SERVER" -v preferred="${PREFERRED_CACHE_SERVER:-}" \
+      -v pc="$PC_CACHE_SERVER" -v mode="$mode" '
+    BEGIN {
+      old_include = "/etc/pacman.d/home-wifi-cache/*/cache.conf"
+      home_include = "/etc/pacman.d/home-network-cache/*/cache.conf"
+    }
+    function value(line) {
+      sub(/^[^=]*=[[:blank:]]*/, "", line)
+      sub(/[[:blank:]]+$/, "", line)
+      return line
+    }
+    /^[[:blank:]]*\[/ {
+      managed = /^[[:blank:]]*\[(core|extra)\][[:blank:]]*$/ ||
+                ((preferred != "" || mode != "static") && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
+      print
+      if (managed && mode == "home-network") print "Include = " home_include
+      if (managed && (mode == "static" || mode == "install")) {
+        if (preferred != "" && preferred != shared) print "CacheServer = " preferred
+        print "CacheServer = " shared
+      }
+      next
+    }
+    managed && /^[[:blank:]]*Include[[:blank:]]*=/ {
+      path = value($0)
+      if (path == old_include || path == home_include) next
+    }
+    managed && /^[[:blank:]]*CacheServer[[:blank:]]*=/ {
+      url = value($0)
+      if (url == shared || url == preferred || (mode != "static" && url == pc)) next
+    }
+    { print }
+  ' "$conf" > "$tmp"
+  chmod --reference="$conf" "$tmp"
+  mv -f -- "$tmp" "$conf"
 }
 
 check_install_disk() {
