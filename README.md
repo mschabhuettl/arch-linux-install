@@ -130,6 +130,7 @@ the new account's UID (`id -u`).
 
 The `pc` and `nb` profiles share the development, serial, network and
 archive tools in `MATTHIAS_PKGS`, including btrfs-progs and Prism Launcher.
+Both install the KDE network applications individually to omit KDE Connect.
 Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
 fastfetch and dialog. They bootstrap yay as the new user and install the
 Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
@@ -254,7 +255,7 @@ The direct DHCP profile for `enp5s0` is available for manual activation.
 The other two Ethernet ports use DHCP when connected. Libvirt autostarts
 `default` (NAT on `virbr0`, `192.168.122.0/24`) and `nwbridge` (guests on
 `bridge0`). Firewalld uses the public zone for the LAN and transfer VLAN,
-with SSH, KDE Connect and the DHCPv6 client service enabled. The NAT bridge
+with SSH and the DHCPv6 client service enabled. The NAT bridge
 uses the libvirt zone. After boot, check the active links with
 `nmcli connection show --active`, the VM networks with
 `virsh -c qemu:///system net-list --all` and zone membership with
