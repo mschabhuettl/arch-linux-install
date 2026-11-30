@@ -45,15 +45,19 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 - Timezone, locales, keymap, hostname, hosts file, root password.
 - systemd-boot with hibernation support (`resume=`) and boot entries built
-  from the host config. CPU microcode is included in the initramfs via the
-  mkinitcpio `microcode` hook. The installer verifies the loader file and
+  from the host config. The default entry starts immediately (`timeout 0`).
+  Hold Space at startup to open the boot menu. The mkinitcpio `microcode`
+  hook includes CPU microcode in the initramfs. The installer verifies the loader file and
   an active BootOrder entry referencing the correct EFI partition.
 - One interactive `pacman -Syyu --needed` transaction that force-refreshes the
   package databases, fully upgrades the new system and installs KDE Plasma,
   applications, and the GPU / power / timesync packages selected by the host
   env.
 - mkinitcpio configured through `/etc/mkinitcpio.conf.d/90-install.conf`
-  (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules on nvidia) with a single `mkinitcpio -P`.
+  (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules on nvidia).
+  The installer builds a bootable image before the AUR stage. On `pc` and
+  `nb`, it then selects the `arch-os` Plymouth theme at scale 1, rebuilds
+  the images and checks that the theme is present in the normal initramfs.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
   cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
   at boot and reflector.timer overridden via a systemd drop-in to run daily,
@@ -76,13 +80,10 @@ Use `nb` instead of `pc` for the laptop. This runs whatever is currently on
 main; put a tag or commit in the archive URL instead if you ever need a
 fixed revision.
 
-Answer the prompts. At the end the script offers to run `01-post-chroot.sh`
-inside `arch-chroot -S` automatically (default: yes). Afterwards:
-
-```
-umount -R /mnt
-reboot
-```
+At the chroot prompt, press Enter to run `01-post-chroot.sh`. After a
+successful installation, press Enter at the reboot prompt to unmount
+`/mnt` recursively and reboot. Enter `n` to keep the target mounted for
+inspection. If unmounting fails, the installer exits to the live ISO.
 
 ### Desktop games drive
 
@@ -149,6 +150,9 @@ The shared KDE defaults are the Austrian keyboard layout in `kxkbrc` and
 the regional formats in `plasma-localerc`. Configure the desktop in Plasma
 after first login.
 
+Both personal profiles set `MOZ_ENABLE_WAYLAND=1` in `/etc/environment`.
+The NVIDIA PC also sets `__GLX_VENDOR_LIBRARY_NAME=nvidia` for GLX clients.
+
 For `mss`, new Git repositories start on `main`. During installation, enter
 your commit author name and email to save them in your personal Git config,
 or press Enter to configure the identity later.
@@ -167,6 +171,9 @@ relative to `/etc`. Both personal profiles configure parallel make jobs and
 the split-lock sysctl and set `vm.max_map_count = 2147483642` for gaming.
 Both personal profiles grant serial port access via
 `uucp` for Arduino, pySerial and screen. The desktop selects Tuned's `virtual-host` profile. The notebook uses TLP.
+
+For `mss` on `pc` and `nb`, a PulseAudio user-service drop-in limits GStreamer
+discovery to the selected audio plugins and gives PulseAudio its own plugin cache.
 
 On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
 `enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).
@@ -198,4 +205,3 @@ in the VM tree. Check the result after boot with `virsh pool-list --all --detail
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
   and continue manually via `arch-chroot -S /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).
-- Plymouth is installed as a package. Configure its theme and boot integration manually.

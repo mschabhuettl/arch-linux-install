@@ -121,14 +121,20 @@ CMDLINE="rd.luks.name=$LUKS_UUID=cryptlvm root=/dev/$VG_NAME/root resume=UUID=$S
 if [[ -n "$GPU_CMDLINE" ]]; then
   CMDLINE+=" $GPU_CMDLINE"
 fi
-CMDLINE+=" ipv6.disable=1 quiet"
+CMDLINE+=" ipv6.disable=1"
+plymouth_hook=()
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  plymouth_hook=(plymouth)
+  CMDLINE+=" splash"
+fi
+CMDLINE+=" quiet"
 if [[ -n "$CMDLINE_EXTRA" ]]; then
   CMDLINE+=" $CMDLINE_EXTRA"
 fi
 
 cat > /boot/loader/loader.conf <<EOF
 default  arch.conf
-timeout  4
+timeout  0
 console-mode max
 editor   no
 EOF
@@ -171,9 +177,9 @@ if [[ -d "$SCRIPT_DIR/etc" ]]; then
   )
 fi
 
-# --- initramfs (write all configs first, rebuild once) -----------------------
+# --- initramfs --------------------------------------------------------------
 verbose "Configuring mkinitcpio."
-hooks=(base systemd autodetect microcode modconf)
+hooks=(base systemd "${plymouth_hook[@]}" autodetect microcode modconf)
 if [[ "$USE_KMS_HOOK" -eq 1 ]]; then
   hooks+=(kms)
 fi
@@ -186,7 +192,7 @@ HOOKS=(${hooks[*]})
 MODULES=(${modules[*]})
 EOF
 
-verbose "Generating initramfs (single pass)."
+verbose "Generating the bootable initramfs before user and AUR setup."
 run mkinitcpio -P
 [[ -s /boot/vmlinuz-linux && -s /boot/initramfs-linux.img ]] ||
   die "Missing kernel or initramfs on the ESP after mkinitcpio."
@@ -313,6 +319,23 @@ XDG_DATA_HOME    DEFAULT=@{HOME}/.local/share
 XDG_STATE_HOME   DEFAULT=@{HOME}/.local/state
 EOF
 
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  verbose "Setting the graphics environment for desktop logins."
+  touch /etc/environment
+  env_tmp=$(mktemp /etc/.environment.XXXXXX)
+  awk -v gpu="$GPU" '
+    /^[[:blank:]]*(export[[:blank:]]+)?MOZ_ENABLE_WAYLAND[[:blank:]]*=/ { next }
+    gpu == "nvidia" && /^[[:blank:]]*(export[[:blank:]]+)?__GLX_VENDOR_LIBRARY_NAME[[:blank:]]*=/ { next }
+    { print }
+    END {
+      print "MOZ_ENABLE_WAYLAND=1"
+      if (gpu == "nvidia") print "__GLX_VENDOR_LIBRARY_NAME=nvidia"
+    }
+  ' /etc/environment > "$env_tmp"
+  chmod --reference=/etc/environment "$env_tmp"
+  mv -f "$env_tmp" /etc/environment
+fi
+
 # --- user configuration ------------------------------------------------------
 # Root reads the staged archives. Only the new user writes into their home.
 for layer in common user; do
@@ -385,6 +408,18 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   run setpriv --reuid "$USERNAME" --regid users --init-groups \
     env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" USER="$USERNAME" LOGNAME="$USERNAME" \
     yay -S --needed "${aur_pkgs[@]}"
+
+  verbose "Configuring the Arch OS boot splash."
+  [[ -s /usr/share/plymouth/themes/arch-os/arch-os.plymouth ]] || die "Missing arch-os Plymouth theme."
+  cat > /etc/plymouth/plymouthd.conf <<'EOF'
+[Daemon]
+Theme=arch-os
+DeviceScale=1
+EOF
+  run mkinitcpio -P
+  if ! lsinitcpio /boot/initramfs-linux.img | grep -E '^(\./|/)?usr/share/plymouth/themes/arch-os/arch-os\.plymouth$' > /dev/null; then
+    die "The normal initramfs does not contain the Arch OS Plymouth theme."
+  fi
 fi
 
 verbose "Post-chroot setup complete."

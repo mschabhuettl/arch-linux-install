@@ -370,11 +370,20 @@ verbose "Entering chroot to run 01-post-chroot.sh..."
 if arch-chroot -S /mnt /root/install/01-post-chroot.sh; then
   run rm -rf "$STAGE_DIR"
   verbose "Removed staging files from /root/install."
-  verbose "Installation complete. Next: umount -R /mnt && reboot"
 else
   error_message "01-post-chroot.sh failed inside the chroot."
   error_message "The staged files are kept at /mnt/root/install."
   error_message "Fix the problem, then continue manually with: arch-chroot -S /mnt"
   error_message "Note: 01-post-chroot.sh is not idempotent; re-run only the missing steps."
   exit 1
+fi
+
+verbose "Installation complete."
+if read -r -p "Unmount /mnt and reboot now? [Y/n] " reboot_confirm &&
+  [[ -z "$reboot_confirm" || ${reboot_confirm,,} == y || ${reboot_confirm,,} == yes ]]; then
+  cd /
+  run umount -R /mnt
+  run reboot
+else
+  verbose "To reboot later, run: umount -R /mnt && reboot"
 fi
