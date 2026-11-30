@@ -85,32 +85,41 @@ else
 fi
 
 check_nvme_sanitize() {
-  local device="$1"
+  local device=$1 action=$2 expected_sanact
   local deadline=$(( SECONDS + SANITIZE_TIMEOUT ))
-  local output prog_lo prog_hi stat_lo stat_hi sprog sstat status
+  local output prog_lo prog_hi stat_lo stat_hi cmd_lo cmd_hi sprog sstat status sanact
+  case "$action" in
+    start-crypto-erase) expected_sanact=4 ;;
+    start-block-erase) expected_sanact=2 ;;
+    *) die "Unknown sanitize action: $action" ;;
+  esac
   while true; do
-    # The log starts with two little-endian 16-bit fields, SPROG and SSTAT.
+    # The first eight bytes are SPROG, SSTAT and the initiating command's CDW10.
     if ! output=$(nvme "${nvme_sanitize_log[@]}" "$device" --raw-binary | od -An -tx1); then
       die "Failed to read sanitize log for $device."
     fi
-    read -r prog_lo prog_hi stat_lo stat_hi _ <<< "$output"
-    if [[ -z "$stat_hi" ]]; then
-      die "Could not read SPROG/SSTAT from sanitize log for $device."
+    read -r prog_lo prog_hi stat_lo stat_hi cmd_lo _ _ cmd_hi _ <<< "$output"
+    if [[ -z "$cmd_hi" ]]; then
+      die "Incomplete sanitize log for $device."
     fi
     sprog=$(( 16#$prog_hi$prog_lo ))
     sstat="0x$stat_hi$stat_lo"
-    # SSTAT bits 2:0 - 1: completed, 2: in progress, 3: failed,
-    # 4: completed (no-deallocate). SPROG 65535 means 100%.
+    # An idle SPROG alone also occurs after failure. Check SSTAT and SANACT.
     status=$(( sstat & 0x7 ))
-    if [[ "$sprog" -eq 65535 ]] && { [[ "$status" -eq 1 ]] || [[ "$status" -eq 4 ]]; }; then
-      verbose "Sanitize completed on $device (SPROG=$sprog, SSTAT=$sstat)."
-      return 0
-    fi
-    if [[ "$status" -eq 3 ]]; then
-      die "Sanitize FAILED on $device (SSTAT=$sstat)."
-    fi
+    sanact=$(( 16#$cmd_lo & 0x7 ))
+    case "$status" in
+      1)
+        if (( sprog != 65535 || sanact != expected_sanact )); then
+          die "Sanitize log does not confirm $action on $device (SPROG=$sprog, SSTAT=$sstat, SANACT=$sanact)."
+        fi
+        verbose "$action completed on $device."
+        return 0 ;;
+      2) ;;  # In progress.
+      3) die "Sanitize FAILED on $device (SSTAT=$sstat)." ;;
+      *) die "Unexpected sanitize status for $action on $device (SSTAT=$sstat)." ;;
+    esac
     if (( SECONDS >= deadline )); then
-      die "Sanitize on $device did not finish within ${SANITIZE_TIMEOUT}s (SPROG=$sprog, SSTAT=$sstat)."
+      die "Sanitize on $device may still be running after ${SANITIZE_TIMEOUT}s. Check its sanitize log before retrying (SPROG=$sprog, SSTAT=$sstat)."
     fi
     verbose "Waiting for sanitize on $device... (SPROG=$sprog, SSTAT=$sstat)"
     sleep 5
@@ -120,7 +129,7 @@ check_nvme_sanitize() {
 # Sanitize acts on the subsystem. Accept only a locally attached controller
 # for which the selected disk is the sole allocated namespace.
 plan_sanitize() {
-  local disk=$1 name=${1##*/} subsystem nsid ctrl caps matches=()
+  local disk=$1 mode=$2 name=${1##*/} subsystem nsid ctrl caps matches=()
   subsystem=$(cat "/sys/class/block/$name/device/subsysnqn")
   nsid=$(cat "/sys/class/block/$name/nsid")
   [[ -n "$subsystem" && "$nsid" =~ ^[1-9][0-9]*$ ]] || die "Cannot identify $disk."
@@ -137,7 +146,9 @@ plan_sanitize() {
     jq -e --argjson id "$nsid" '[.nsid_list[].nsid] == [$id]' >/dev/null ||
     die "Cannot verify a single allocated namespace for $disk. Secure erase can be skipped."
   caps=$(nvme "${nvme_id_ctrl[@]}" "$ctrl" -o json | jq -er '.sanicap | numbers')
-  if (( caps & 1 )); then
+  if [[ "$mode" == block ]] && ! (( caps & 2 )); then
+    die "The selected disk $disk does not support Block Erase."
+  elif [[ "$mode" == auto ]] && (( caps & 1 )); then
     action[$disk]=start-crypto-erase
   elif (( caps & 2 )); then
     action[$disk]=start-block-erase
@@ -158,7 +169,7 @@ min_bytes=$(( root_bytes + swap_bytes + 1344*1024*1024 ))
 (( system_bytes > min_bytes )) || die "System disk too small for this profile's root, swap and home."
 
 disks=("$TARGET_DISK")
-declare -A role=(["$TARGET_DISK"]=system) seq action controller
+declare -A role=(["$TARGET_DISK"]=system) seq action controller requested_mode
 if [[ "$HOST" == pc ]]; then
   source "$SCRIPT_DIR/games-drive.sh"
   read -r -p "Separate games NVMe namespace: " GAMES_DISK
@@ -171,12 +182,14 @@ for disk in "${disks[@]}"; do
   seq[$disk]=$(cat "/sys/class/block/${disk##*/}/diskseq")
   [[ ${seq[$disk]} =~ ^[0-9]+$ ]] || die "Cannot identify $disk."
   action[$disk]=skip
-  read -r -p "Hardware sanitize for ${role[$disk]} disk $disk? [Y/n] " confirm
-  case "$confirm" in
-    ''|y|Y) plan_sanitize "$disk" ;;
-    n|N) ;;
+  read -r -p "Hardware sanitize for ${role[$disk]} disk $disk? [Y=automatic/block/n] " confirm
+  case "${confirm,,}" in
+    ''|y|yes|auto|automatic) requested_mode[$disk]=auto ;;
+    block) requested_mode[$disk]=block ;;
+    n) continue ;;
     *) die "Invalid answer." ;;
   esac
+  plan_sanitize "$disk" "${requested_mode[$disk]}"
 done
 
 # Check names used later by mount, cryptsetup and LVM before erasing a disk.
@@ -202,11 +215,11 @@ for disk in "${disks[@]}"; do
   if [[ "${action[$disk]}" != skip ]]; then
     expected_ctrl=${controller[$disk]}
     expected_action=${action[$disk]}
-    plan_sanitize "$disk"
+    plan_sanitize "$disk" "${requested_mode[$disk]}"
     [[ "${controller[$disk]}" == "$expected_ctrl" && "${action[$disk]}" == "$expected_action" ]] ||
       die "The confirmed sanitize plan changed."
     run nvme sanitize "$expected_ctrl" -a "$expected_action"
-    check_nvme_sanitize "$expected_ctrl"
+    check_nvme_sanitize "$expected_ctrl" "$expected_action"
   fi
 done
 check_confirmed_disk "$TARGET_DISK" "${seq[$TARGET_DISK]}"

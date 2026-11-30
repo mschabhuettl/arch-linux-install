@@ -25,9 +25,13 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 - Apply the console keymap before passwords. Select the disks by role, check
   their size and usage, and confirm the complete plan with model and serial.
-  Hardware sanitization defaults to yes for each selected NVMe disk. Enter
-  selects crypto erase when supported, otherwise block erase. Enter `n` to
-  skip sanitization for that disk. The installer requires a single allocated
+  Press Enter to run one hardware Sanitize per selected NVMe. Automatic mode
+  prefers Crypto Erase and uses Block Erase if it is the only supported choice
+  of the two. Type `block` to request a physical Block Erase even on a drive
+  that also supports Crypto Erase. Type `n` to skip hardware Sanitize while
+  keeping the planned repartitioning and filesystem creation. After a hardware
+  erase, the installer checks the controller's completion status and reported
+  erase action before creating the new layout. It requires a single allocated
   namespace on a local PCIe subsystem with one visible controller. If the
   initial checks fail, the installer stops before erasing any disk. Type `ERASE` at
   the final disk summary to start the confirmed plan.
