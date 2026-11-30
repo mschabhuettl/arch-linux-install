@@ -262,9 +262,9 @@ run mkfs.fat -F32 -n ESP "${TARGET_DISK}p2"
 run mount -t vfat -o fmask=0137,dmask=0027 --mkdir "${TARGET_DISK}p2" /mnt/boot
 
 # --- package mirrors & base install ------------------------------------------
-if [[ "$HOST" == nb ]]; then
-  # Enable the notebook cache only after the installed system verifies the NAS.
-  add_cache_server /etc/pacman.conf mirrors-only
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  # Both personal systems are installed on the home LAN.
+  add_cache_server /etc/pacman.conf install
 else
   add_cache_server /etc/pacman.conf
 fi
@@ -303,9 +303,13 @@ run install -m 700 "$SCRIPT_DIR/01-post-chroot.sh" "$STAGE_DIR/01-post-chroot.sh
 run install -m 600 "$SCRIPT_DIR/lib.sh" "$STAGE_DIR/lib.sh"
 run install -m 600 "$SCRIPT_DIR/defaults.env" "$STAGE_DIR/defaults.env"
 run install -m 600 "$HOST_ENV" "$STAGE_DIR/host.env"
-if [[ "$HOST" == nb ]]; then
-  run install -m 755 "$SCRIPT_DIR/setup-notebook-cache.sh" "$SCRIPT_DIR/pacman-home-cache" \
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  run install -m 755 "$SCRIPT_DIR/setup-home-cache.sh" "$SCRIPT_DIR/pacman-home-cache" \
     "$SCRIPT_DIR/verify-nas-host-key" "$STAGE_DIR/"
+fi
+if [[ "$HOST" == pc ]]; then
+  run install -m 755 "$SCRIPT_DIR/pacman-home-cache-monitor" "$STAGE_DIR/"
+  run install -m 644 "$SCRIPT_DIR/pacman-home-cache-monitor.service" "$STAGE_DIR/"
 fi
 # Include only the layers selected for this installation. Archive private
 # modes for new files and preserve the executable bit of tracked scripts.

@@ -74,7 +74,7 @@ add_cache_server() {
                 ((preferred != "" || mode != "static") && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
       print
       if (managed && mode == "home-network") print "Include = " home_include
-      if (managed && mode == "static") {
+      if (managed && (mode == "static" || mode == "install")) {
         if (preferred != "" && preferred != shared) print "CacheServer = " preferred
         print "CacheServer = " shared
       }

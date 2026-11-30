@@ -1,32 +1,40 @@
 #!/bin/bash
-# NetworkManager dispatcher and local enrollment command for the notebook.
+# NetworkManager dispatcher and local enrollment command for the personal hosts.
 set -euo pipefail
 export LC_ALL=C
 config=/etc/pacman.d/home-network-cache
 state=/run/pacman-home-cache
+default_include=$config/default/cache.conf
 nas=192.168.112.2
 probe=/usr/local/libexec/pacman-verify-nas-key
 
+# Ask for the route for the actual protocol, destination port and local user.
+# A transfer-VLAN destination must be on-link, without a forwarding gateway.
 route_device() {
-  ip -4 -o route get "$1" | awk '
-    NR == 1 { for (i=1; i<NF; ++i) if ($i == "dev") { print $(i+1); exit } }
-  '
+  ip -4 -o route get "$2" ipproto tcp dport "$3" uid "$4" | awk -v mode="$1" '
+    NR == 1 {
+      for (i=1; i<NF; ++i) {
+        if ($i == "via" && mode == "transfer") exit
+        if ($i == "dev") dev = $(i+1)
+      }
+      print dev
+    }'
 }
 
-active_link() {
-  local iface cache_iface info uuid profile
+# Include the active NM UUID in a snapshot so a profile switch on the same
+# device invalidates an in-flight check. For the VLAN also snapshot its parent.
+link_state() {
+  local mode=$1 iface=$2 info uuid profile parent
   local -a fields
-  iface=$(route_device "$nas") || return 1
-  cache_iface=$(route_device "$cache_ip") || return 1
-  [[ -n "$iface" && "$iface" == "$cache_iface" ]] || return 1
+  [[ -n "$iface" ]] || return 1
   info=$(nmcli -g GENERAL.TYPE,GENERAL.STATE,GENERAL.CON-UUID device show "$iface") || return 1
   mapfile -t fields <<< "$info"
   [[ ${fields[1]:-} == '100 (connected)' ]] || return 1
   uuid=${fields[2]:-}
   [[ "$uuid" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]] || return 1
-  case ${fields[0]:-} in
-    ethernet) ;;
-    wifi)
+  case "$mode:${fields[0]:-}" in
+    nb:ethernet) ;;
+    nb:wifi)
       profile=$(nmcli -g 802-11-wireless.mode,802-11-wireless-security.key-mgmt connection show uuid "$uuid") || return 1
       mapfile -t fields <<< "$profile"
       [[ ${fields[0]:-infrastructure} == infrastructure ]] || return 1
@@ -34,9 +42,39 @@ active_link() {
         wpa-psk|sae|wpa-eap|wpa-eap-suite-b-192) ;;
         *) return 1 ;;
       esac ;;
+    bridge:bridge) [[ $iface == bridge0 ]] || return 1 ;;
+    transfer:vlan)
+      [[ $iface == transfer ]] || return 1
+      profile=$(nmcli -g vlan.id,vlan.parent connection show uuid "$uuid") || return 1
+      [[ $profile == $'160\nbridge0' ]] || return 1
+      parent=$(link_state bridge bridge0) || return 1
+      printf '%s %s %s\n' "$iface" "$uuid" "$parent"
+      return ;;
     *) return 1 ;;
   esac
   printf '%s %s\n' "$iface" "$uuid"
+}
+
+path_state() {
+  local mode=$1 ip=$2 port=$3 uid=$4 iface root_iface
+  iface=$(route_device "$mode" "$ip" "$port" "$uid") || return 1
+  if [[ ${5:-} == download && $uid != 0 ]]; then
+    root_iface=$(route_device "$mode" "$ip" "$port" 0) || return 1
+    [[ $root_iface == "$iface" ]] || return 1
+  fi
+  link_state "$mode" "$iface"
+}
+
+nas_check() {
+  # No SSH account or password. Status 2 distinguishes an explicitly different
+  # host key from an SSH service that could not be reached on this interface.
+  local result=0
+  timeout -k 1 6 setpriv --reuid=nobody --regid="$(id -g nobody)" --clear-groups \
+    --bounding-set=-all --no-new-privs /usr/bin/python3 -I "$probe" "$1" 22 9>&- <<< "$fingerprint" || result=$?
+  if [[ $result == 2 && -z $event ]]; then
+    printf 'SSH host key mismatch at %s. Skipping that path.\n' "$1" >&2
+  fi
+  return "$result"
 }
 
 [[ $EUID == 0 ]] || { echo 'Run with sudo.' >&2; exit 1; }
@@ -60,7 +98,11 @@ esac
 
 disabled() {
   if [[ -z "$event" ]]; then
-    printf 'Pacoloco disabled: %s\n' "$1" >&2
+    if [[ -L "$default_include" ]]; then
+      printf 'Pacoloco disabled: %s\n' "$1" >&2
+    else
+      printf 'Enrollment unsuccessful: %s The configured static caches are still active.\n' "$1" >&2
+    fi
     exit 1
   fi
   exit 0
@@ -68,8 +110,8 @@ disabled() {
 
 install -d -m755 "$state"
 work=$(mktemp -d "$state/.check.XXXXXXXX")
-pin_tmp=
-trap 'rm -rf -- "$work"; if [[ -n "$pin_tmp" ]]; then rm -f -- "$pin_tmp"; fi' EXIT
+enroll_dir=
+trap 'rm -rf -- "$work"; if [[ -n "$enroll_dir" ]]; then rm -rf -- "$enroll_dir"; fi' EXIT
 exec 9>"$state/lock"
 flock 9
 # Invalidate any handshake in flight. A pre-down event can clear the include
@@ -83,33 +125,104 @@ case "$event" in
 esac
 
 if ! "$enroll"; then
+  # An unregistered host uses the persistent static include. Only a successful
+  # explicit enrollment replaces it with the checked-mode symlink.
+  if [[ ! -L "$default_include" ]]; then
+    if [[ -z "$event" ]]; then
+      echo 'Static home caches are active. Run with --trust-nas to enable automatic checks.'
+    fi
+    exit 0
+  fi
   [[ -r "$config/nas-fingerprint" ]] || disabled 'enroll the NAS first with --trust-nas.'
   fingerprint=$(<"$config/nas-fingerprint")
 fi
 [[ $fingerprint =~ ^SHA256:[a-zA-Z0-9+/]{43}$ ]] || disabled 'invalid Ed25519 SHA256 fingerprint.'
-IFS= read -r server < "$config/server" || disabled 'missing cache URL.'
-if [[ $server =~ ^CacheServer[[:space:]]*=[[:space:]]*http://([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)(:[0-9]+)?/[^[:space:]]+$ ]]; then
-  cache_ip=${BASH_REMATCH[1]}
-else
-  disabled 'expected an IPv4 HTTP CacheServer line.'
+download_user=$(pacman-conf DownloadUser) || disabled 'could not read the pacman download user.'
+download_uid=$(id -u "${download_user:-root}") || disabled 'unknown pacman download user.'
+probe_uid=$(id -u nobody) || disabled 'missing unprivileged SSH verifier account.'
+
+lan_mode=nb
+modes=()
+if [[ -f "$config/transfer-server" ]]; then
+  lan_mode=bridge
+  modes+=(transfer)
+fi
+modes+=("$lan_mode")
+declare -A line address port before
+for mode in "${modes[@]}"; do
+  file=$config/server
+  if [[ $mode == transfer ]]; then file=$config/transfer-server; fi
+  IFS= read -r server < "$file" || disabled 'missing cache URL.'
+  [[ $server =~ ^CacheServer[[:space:]]*=[[:space:]]*http://([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)(:([0-9]+))?/[^[:space:]]+$ ]] \
+    || disabled 'expected an IPv4 HTTP CacheServer line.'
+  line[$mode]=$server
+  address[$mode]=${BASH_REMATCH[1]}
+  port[$mode]=${BASH_REMATCH[3]:-80}
+  before[$mode]=$(path_state "$mode" "${address[$mode]}" "${port[$mode]}" "$download_uid" download) || before[$mode]=
+done
+
+lan_path=$(path_state "$lan_mode" "$nas" 22 "$probe_uid") || lan_path=
+transfer_result=1
+if [[ -n ${before[transfer]:-} ]]; then
+  transfer_ip=${address[transfer]}
+  transfer_path=$(path_state transfer "$transfer_ip" 22 "$probe_uid") || transfer_path=
+  if [[ $transfer_path == "${before[transfer]}" ]]; then
+    transfer_result=0
+    nas_check "$transfer_ip" || transfer_result=$?
+  fi
 fi
 
-before=$(active_link) || disabled 'the NAS and cache must use the same connected Ethernet or WPA Wi-Fi profile.'
-# The remote SSH transport is parsed as nobody. No SSH account or password is used.
-timeout -k 1 6 setpriv --reuid=nobody --regid="$(id -g nobody)" --clear-groups \
-  --bounding-set=-all --no-new-privs /usr/bin/python3 -I "$probe" "$nas" 22 9>&- <<< "$fingerprint" \
-  || disabled 'could not verify the NAS host key on port 22.'
-after=$(active_link) || disabled 'network changed during verification.'
-[[ $after == "$before" ]] || disabled 'network changed during verification.'
+# Verify the LAN NAS only if its own cache path qualifies or its signed
+# identity could confirm the active parent of a VLAN with unavailable SSH.
+lan_verified=false
+if [[ -n $lan_path ]] && {
+  [[ ${before[$lan_mode]} == "$lan_path" ]] ||
+  [[ ${before[transfer]:-} == *" $lan_path" && $transfer_result != 0 && $transfer_result != 2 ]];
+}; then
+  if nas_check "$nas" && [[ $(path_state "$lan_mode" "$nas" 22 "$probe_uid") == "$lan_path" ]]; then
+    lan_verified=true
+  fi
+fi
 
-printf '%s\n' "$server" > "$work/cache.conf"
+: > "$work/cache.conf"
+for mode in "${modes[@]}"; do
+  snapshot=${before[$mode]}
+  [[ -n $snapshot ]] || continue
+  [[ $(path_state "$mode" "${address[$mode]}" "${port[$mode]}" "$download_uid" download) == "$snapshot" ]] || continue
+  if [[ $mode == transfer ]]; then
+    case $transfer_result in
+      0) [[ $(path_state transfer "$transfer_ip" 22 "$probe_uid") == "$snapshot" ]] || continue ;;
+      2) continue ;;
+      *) [[ $lan_verified == true && $snapshot == *" $lan_path" ]] || continue ;;
+    esac
+  else
+    [[ $lan_verified == true && $snapshot == "$lan_path" ]] || continue
+  fi
+  printf '%s\n' "${line[$mode]}" >> "$work/cache.conf"
+done
+[[ -s "$work/cache.conf" ]] || disabled 'no cache route with a verified NAS. Check the home connection, host key and SSH on port 22.'
 chmod 644 "$work/cache.conf"
 flock 9
 [[ $(<"$state/generation") == "${work##*/}" ]] || disabled 'another network event interrupted verification. Retry once connected.'
 if "$enroll"; then
-  pin_tmp=$(mktemp "$config/.fingerprint.XXXXXXXX")
-  printf '%s\n' "$fingerprint" > "$pin_tmp"
-  mv -fT -- "$pin_tmp" "$config/nas-fingerprint"
+  [[ -f "$config/checked.conf" && ! -s "$config/checked.conf" ]] || disabled 'missing empty checked-mode include. Run setup again.'
+  enroll_dir=$(mktemp -d "$config/.enroll.XXXXXXXX")
+  (umask 077 && printf '%s\n' "$fingerprint" > "$enroll_dir/pin")
+  ln -s ../checked.conf "$enroll_dir/cache.conf"
+  mv -fT -- "$enroll_dir/pin" "$config/nas-fingerprint"
+  # Publish the durable switch before the volatile result. There is no point
+  # at which both the unchecked and verified cache lists are included.
+  mv -fT -- "$enroll_dir/cache.conf" "$default_include"
 fi
 mv -fT -- "$work/cache.conf" "$state/cache.conf"
-if [[ -z "$event" ]]; then echo 'NAS identity verified. Pacoloco is enabled.'; fi
+if [[ -z "$event" ]]; then
+  echo 'NAS identity verified. Enabled package caches:'
+  cat -- "$state/cache.conf"
+fi
+flock -u 9
+if "$enroll" && [[ -f "$config/transfer-server" ]]; then
+  systemctl --no-block start pacman-home-cache-monitor.service || {
+    echo 'Fingerprint saved. Could not start the route monitor. Check pacman-home-cache-monitor.service.' >&2
+    exit 1
+  }
+fi

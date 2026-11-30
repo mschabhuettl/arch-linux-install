@@ -158,8 +158,8 @@ EOF
   fi
   pkgs+=("${GAMING_PKGS[@]}")
 fi
-if [[ "$HOST" == nb ]]; then
-  run bash "$SCRIPT_DIR/setup-notebook-cache.sh"
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  run env SYSTEMD_OFFLINE=1 bash "$SCRIPT_DIR/setup-home-cache.sh" "$HOST"
 else
   add_cache_server /etc/pacman.conf
 fi

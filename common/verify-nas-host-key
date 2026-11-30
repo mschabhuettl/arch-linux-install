@@ -27,5 +27,5 @@ if __name__ == "__main__":
         fingerprint = input()
         ok = matches(sys.argv[1], int(sys.argv[2]), fingerprint)
     except (EOFError, OSError, ValueError, OverflowError, paramiko.SSHException):
-        ok = False
-    sys.exit(0 if ok else 1)
+        sys.exit(1)
+    sys.exit(0 if ok else 2)
