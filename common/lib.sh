@@ -116,16 +116,32 @@ check_confirmed_disk() {
 }
 
 firmware_has_loader() {
-  LC_ALL=C awk -v uuid="$1" '
+  LC_ALL=C awk -v uuid="$1" -v registered="$2" '
     /^BootOrder:/ { order = tolower($2) }
     /^Boot[[:xdigit:]]{4}[*[:space:]]/ {
       count++
-      line = tolower($0)
-      if (substr($0, 9, 1) == "*" && index(line, ",gpt," tolower(uuid) ",") &&
-          line ~ /\\efi\\systemd\\systemd-bootx64\.efi([)[:space:]]|$)/)
-        entry = tolower(substr($0, 5, 4))
+      if (substr($0, 9, 1) != "*") next
+      path = tolower($0)
+      if (index(path, "\t")) path = substr(path, index(path, "\t") + 1)
+      if (!match(path, /hd\([0-9]+,gpt,/)) next
+      path = substr(path, RSTART + RLENGTH)
+      if (index(path, tolower(uuid) ",") != 1) next
+      if (!sub(/^[^)]*\)\//, "", path)) next
+      sub(/[[:space:]].*$/, "", path)
+      # efibootmgr prints either File(\path) or the bare EFI path.
+      if (path ~ /^file\(.*\)$/) path = substr(path, 6, length(path) - 6)
+      id = tolower(substr($0, 5, 4))
+      if (path == "\\efi\\systemd\\systemd-bootx64.efi")
+        primary = id
+      else if (path == "\\efi\\systemd\\systemd-boot-fallbackx64.efi")
+        fallback = id
     }
-    END { exit !(count == 1 && entry != "" && order == entry) }
+    END {
+      expected = primary
+      if (fallback != "") expected = primary "," fallback
+      exit !(primary != "" && count == registered &&
+             count == (fallback == "" ? 1 : 2) && order == expected)
+    }
   '
 }
 
@@ -158,7 +174,7 @@ replace_firmware_boot_entries() (
   # efibootmgr can omit an unreadable entry from its listing.
   # shellcheck disable=SC2206 # Expand the same filename pattern used for deletion.
   local registered=( $boot_glob )
-  if (( ${#registered[@]} != 1 )) || ! LC_ALL=C efibootmgr -v | firmware_has_loader "$esp_uuid"; then
-    die "Expected only the new active systemd-boot entry in UEFI BootOrder. Inspect efibootmgr -v before shutdown."
+  if ! LC_ALL=C efibootmgr -v | firmware_has_loader "$esp_uuid" "${#registered[@]}"; then
+    die "Expected the active systemd-boot entry first, followed only by its optional fallback on the same ESP. Inspect efibootmgr -v before shutdown."
   fi
 )

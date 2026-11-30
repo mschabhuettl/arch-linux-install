@@ -59,9 +59,12 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   the kernel, the final initramfs and the Arch boot entry on the selected ESP.
   It clears all firmware `Boot####` options (including inactive and unordered
   entries), the previous one-time selection and boot order, then registers
-  systemd-boot. It verifies that the new entry is active, points to this ESP
-  and is the sole entry in the boot order. Firmware can recreate device
-  options at the next power-on. Secure Boot key enrollment remains manual.
+  systemd-boot. It verifies that the active Linux Boot Manager is first in
+  the boot order. Versions of bootctl that also register a Fallback Linux
+  Boot Manager can place that entry second on the same ESP. This firmware
+  option points to `EFI/systemd/systemd-boot-fallbackx64.efi`. The Arch
+  fallback initramfs is a separate choice inside systemd-boot. Firmware can
+  recreate device options at the next power-on. Secure Boot key enrollment remains manual.
   If a firmware write fails, the installer stops before shutdown. From the
   live ISO with the target still mounted, use `efibootmgr -v` to inspect the
   entries. To register the prepared loader again, run
