@@ -25,16 +25,16 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 - Apply the console keymap before passwords. Select the disks by role, check
   their size and usage, and confirm the complete plan with model and serial.
-  Press Enter to run one hardware Sanitize per selected NVMe. Automatic mode
-  prefers Crypto Erase and uses Block Erase if it is the only supported choice
-  of the two. Type `block` to request a physical Block Erase even on a drive
-  that also supports Crypto Erase. Type `n` to skip hardware Sanitize while
-  keeping the planned repartitioning and filesystem creation. After a hardware
-  erase, the installer checks the controller's completion status and reported
-  erase action before creating the new layout. It requires a single allocated
-  namespace on a local PCIe subsystem with one visible controller. If the
-  initial checks fail, the installer stops before erasing any disk. Type `ERASE` at
-  the final disk summary to start the confirmed plan.
+  Press Enter at each drive prompt to run the full four-step erase on that drive:
+  Format NVM with cryptographic erase (`SES=2`), Sanitize Crypto Erase,
+  Sanitize Block Erase, then Format NVM with cryptographic erase (`SES=2`).
+  Both formats preserve the selected namespace's LBA format, metadata placement
+  and protection settings. Each Sanitize must report successful completion of
+  the requested action before the next step starts. Type `n` to skip all four
+  steps for that drive. Its partitions and filesystems will still be recreated.
+  The installer checks support for the entire sequence on every selected erase
+  target before the final `ERASE` confirmation. Each target must be the only
+  allocated namespace on a local PCIe subsystem with one visible controller.
 - GPT partitioning of the target namespace device: 1M BIOS boot (ef02),
   1G EFI system partition, remainder LUKS2 (8309).
 - LUKS2 with `--allow-discards` and the two no-workqueue performance flags
