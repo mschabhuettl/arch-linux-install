@@ -180,8 +180,9 @@ The PC tries the package cache at `192.168.160.103:9129` first for
 the normal mirrors. The live ISO and chroot use their existing network.
 After boot, the PC reaches the preferred address over VLAN 160.
 
-NB-Matthias installs from the regular HTTPS mirrors. On the installed system,
-NetworkManager checks the NAS at `192.168.112.2:22` when the connection changes.
+NB-Matthias uses the regular HTTPS mirrors during installation and until you
+enroll the NAS. After enrollment, NetworkManager checks the NAS at
+`192.168.112.2:22` when the connection changes.
 Once the NAS proves its identity and the routes to the NAS and the cache use
 the same connected Ethernet or WPA Wi-Fi interface, pacman prefers
 `192.168.112.103:9129` for packages. Repository databases come from the mirrors.
@@ -189,11 +190,11 @@ If the check fails, new transactions use the mirrors. The NAS check requires
 no SSH login. Pacoloco still serves packages over HTTP. Finish any running
 pacman transaction before switching networks.
 
-On the trusted NAS console, run `ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_ed25519_key.pub`.
-Copy only the `SHA256:…` field directly to the notebook's local prompt during
-installation. Enter skips this step. To enroll later or after a NAS host-key
-change, run `sudo /usr/local/sbin/pacman-home-cache --trust-nas` on the
-installed notebook at home. The fingerprint stays local.
+Once the installed notebook has booted and is connected to your home LAN or
+Wi-Fi, run `ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_ed25519_key.pub` on
+the trusted NAS console. On the notebook, run
+`sudo /usr/local/sbin/pacman-home-cache --trust-nas` and enter the `SHA256:…`
+field at the local prompt. Repeat this step if the NAS host key changes.
 
 To apply the change to an existing NB-Matthias, run these commands from this
 checkout while at home:

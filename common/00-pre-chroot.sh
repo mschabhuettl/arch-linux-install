@@ -72,17 +72,6 @@ run loadkeys "$KEYMAP"
 run timedatectl set-timezone "$TIMEZONE"
 run timedatectl set-ntp true
 
-nas_fingerprint=
-if [[ "$HOST" == nb && -t 0 ]]; then
-  verbose "For automatic home cache detection, copy the SHA256 fingerprint of the NAS Ed25519 SSH host key from the NAS console."
-  while true; do
-    read -rs -p "NAS fingerprint (hidden, Enter to configure later): " nas_fingerprint
-    echo
-    [[ -z "$nas_fingerprint" || "$nas_fingerprint" =~ ^SHA256:[a-zA-Z0-9+/]{43}$ ]] && break
-    echo "Expected SHA256: followed by the 43-character fingerprint."
-  done
-fi
-
 # --- secure erase ------------------------------------------------------------
 # nvme-cli 3 groups Identify and Get Log subcommands into plugins.
 if nvme id version >/dev/null 2>&1; then
@@ -317,10 +306,6 @@ run install -m 600 "$HOST_ENV" "$STAGE_DIR/host.env"
 if [[ "$HOST" == nb ]]; then
   run install -m 755 "$SCRIPT_DIR/setup-notebook-cache.sh" "$SCRIPT_DIR/pacman-home-cache" \
     "$SCRIPT_DIR/verify-nas-host-key" "$STAGE_DIR/"
-  if [[ -n "$nas_fingerprint" ]]; then
-    run install -d -m755 /mnt/etc/pacman.d/home-network-cache
-    (umask 077 && printf '%s\n' "$nas_fingerprint" > /mnt/etc/pacman.d/home-network-cache/nas-fingerprint)
-  fi
 fi
 # Include only the layers selected for this installation. Archive private
 # modes for new files and preserve the executable bit of tracked scripts.
