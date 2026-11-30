@@ -41,10 +41,11 @@ fi
 source "$HOST_ENV"
 
 require_root
+[[ -d /sys/firmware/efi ]] || die "Boot the Arch ISO in UEFI mode for this systemd-boot installation."
 require_tools timedatectl nvme jq sgdisk cryptsetup pvcreate vgcreate \
   lvcreate lvreduce mkfs.ext4 mkfs.fat mkswap reflector pacstrap genfstab \
-  arch-chroot lsblk udevadm partprobe
-require_vars VG_NAME TIMEZONE CACHE_SERVER REFLECTOR_COUNTRIES \
+  arch-chroot lsblk udevadm partprobe loadkeys numfmt findmnt vgs blkid
+require_vars KEYMAP USERNAME VG_NAME TIMEZONE CACHE_SERVER REFLECTOR_COUNTRIES \
   SANITIZE_TIMEOUT PACSTRAP_PKGS HOSTNAME SWAP_SIZE ROOT_SIZE UCODE
 
 case "$UCODE" in
@@ -54,22 +55,24 @@ esac
 
 verbose "Installing host '$HOST' ($HOSTNAME)."
 
+if [[ "$HOST" == pc ]]; then
+  # Read the physical uplink on the live ISO, before confirming any disk erase.
+  require_tools ethtool
+  perm_addr=$(LC_ALL=C ethtool -P enp5s0) || die "Cannot read the permanent MAC of enp5s0."
+  bridge_mac=${perm_addr##* }
+  if [[ ! "$bridge_mac" =~ ^[[:xdigit:]][02468aAcCeE](:[[:xdigit:]]{2}){5}$ || "$bridge_mac" == 00:00:00:00:00:00 ]]; then
+    die "enp5s0 did not report a valid permanent unicast MAC."
+  fi
+  verbose "bridge0 will use the permanent MAC of enp5s0 ($bridge_mac) for DHCP."
+fi
+
 # --- timezone / NTP on the live system ---------------------------------------
 verbose "Setting up timezone and NTP."
+run loadkeys "$KEYMAP"
 run timedatectl set-timezone "$TIMEZONE"
 run timedatectl set-ntp true
 
 # --- secure erase ------------------------------------------------------------
-validate_controller() {
-  local device="$1"
-  if [[ ! "$device" =~ ^/dev/nvme[0-9]+$ ]]; then
-    die "Unsupported device format: $device (only controller devices like /dev/nvme0)."
-  fi
-  if [[ ! -e "$device" ]]; then
-    die "Device $device does not exist."
-  fi
-}
-
 check_nvme_sanitize() {
   local device="$1"
   local deadline=$(( SECONDS + SANITIZE_TIMEOUT ))
@@ -104,67 +107,99 @@ check_nvme_sanitize() {
   done
 }
 
-secure_erase_nvme() {
-  local device="$1"
-  run nvme format "$device" -s 2 -n 1 --force
-  run nvme sanitize "$device" -a start-crypto-erase
-  check_nvme_sanitize "$device"
-  run nvme sanitize "$device" -a start-block-erase
-  check_nvme_sanitize "$device"
-  run nvme format "$device" -s 2 -n 1 --force
+# Sanitize acts on the subsystem. Accept only a locally attached controller
+# for which the selected disk is the sole allocated namespace.
+plan_sanitize() {
+  local disk=$1 name=${1##*/} subsystem nsid ctrl caps matches=()
+  subsystem=$(cat "/sys/class/block/$name/device/subsysnqn")
+  nsid=$(cat "/sys/class/block/$name/nsid")
+  [[ -n "$subsystem" && "$nsid" =~ ^[1-9][0-9]*$ ]] || die "Cannot identify $disk."
+  for ctrl in /sys/class/nvme/nvme*; do
+    if [[ -r "$ctrl/subsysnqn" && "$(< "$ctrl/subsysnqn")" == "$subsystem" ]]; then
+      matches+=("$ctrl")
+    fi
+  done
+  [[ ${#matches[@]} == 1 ]] || die "Cannot isolate one controller for $disk."
+  ctrl=${matches[0]}
+  [[ "$(< "$ctrl/transport")" == pcie ]] || die "Refusing subsystem sanitize on a fabric."
+  ctrl="/dev/${ctrl##*/}"
+  nvme list-ns "$ctrl" --all -o json |
+    jq -e --argjson id "$nsid" '[.nsid_list[].nsid] == [$id]' >/dev/null ||
+    die "Cannot verify a single allocated namespace for $disk. Secure erase can be skipped."
+  caps=$(nvme id-ctrl "$ctrl" -o json | jq -er '.sanicap | numbers')
+  if (( caps & 1 )); then
+    action[$disk]=start-crypto-erase
+  elif (( caps & 2 )); then
+    action[$disk]=start-block-erase
+  else
+    die "Neither crypto nor block sanitize is supported on $disk. Secure erase can be skipped."
+  fi
+  controller[$disk]=$ctrl
 }
 
-verbose "Listing available NVMe devices..."
-nvme list
-verbose "Secure erase targets must be controller devices (/dev/nvmeX),"
-verbose "NOT namespace devices like /dev/nvmeXnY or /dev/ngXnY."
+lsblk -d -o PATH,SIZE,MODEL,SERIAL
+read -r -p "System NVMe namespace: " TARGET_DISK
+check_install_disk "$TARGET_DISK"
+system_bytes=$(lsblk -bdn -o SIZE "$TARGET_DISK")
+# Allow for the ESP, 256 MiB LVM reserve, GPT, LUKS/LVM metadata and home.
+root_bytes=$(numfmt --from=iec "$ROOT_SIZE")
+swap_bytes=$(numfmt --from=iec "$SWAP_SIZE")
+min_bytes=$(( root_bytes + swap_bytes + 1344*1024*1024 ))
+(( system_bytes > min_bytes )) || die "System disk too small for this profile's root, swap and home."
 
-read -r -p "Enter controller device(s) to secure-erase (space-separated, e.g. /dev/nvme0), or press Enter to skip: " -a selected_drives
-if [[ ${#selected_drives[@]} -eq 0 ]]; then
-  verbose "No devices entered; skipping secure erase."
-else
-  for drive in "${selected_drives[@]}"; do
-    validate_controller "$drive"
-  done
+disks=("$TARGET_DISK")
+declare -A role=(["$TARGET_DISK"]=system) seq action controller
+if [[ "$HOST" == pc ]]; then
+  source "$SCRIPT_DIR/games-drive.sh"
+  read -r -p "Separate games NVMe namespace: " GAMES_DISK
+  check_games_disk "$GAMES_DISK" "$TARGET_DISK"
+  disks+=("$GAMES_DISK")
+  role[$GAMES_DISK]=games
+  PACSTRAP_PKGS+=(acl)
+fi
+for disk in "${disks[@]}"; do
+  seq[$disk]=$(cat "/sys/class/block/${disk##*/}/diskseq")
+  [[ ${seq[$disk]} =~ ^[0-9]+$ ]] || die "Cannot identify $disk."
+  action[$disk]=skip
+  read -r -p "Optional hardware sanitize for ${role[$disk]} disk $disk? [y/N] " confirm
+  case "$confirm" in
+    y|Y) plan_sanitize "$disk" ;;
+    n|N|'') ;;
+    *) die "Invalid answer." ;;
+  esac
+done
 
-  verbose "The following devices will be COMPLETELY AND IRREVERSIBLY ERASED:"
-  for drive in "${selected_drives[@]}"; do
-    ctrl_json=$(nvme id-ctrl "$drive" -o json)
-    model=$(jq -r '.mn' <<<"$ctrl_json" | xargs)
-    serial=$(jq -r '.sn' <<<"$ctrl_json" | xargs)
-    verbose "  $drive  model: $model  serial: $serial"
-  done
+# Check names used later by mount, cryptsetup and LVM before erasing a disk.
+mounts=$(findmnt -rn -o TARGET)
+if grep -Eq '^/mnt(/|$)' <<< "$mounts"; then
+  die "Unmount filesystems at or below /mnt before starting the installer."
+fi
+[[ ! -e /dev/mapper/cryptlvm ]] || die "The cryptlvm mapping is already in use."
+volume_groups=$(vgs --noheadings -o vg_name)
+if awk -v name="$VG_NAME" '$1 == name { found=1 } END { exit !found }' <<< "$volume_groups"; then
+  die "Volume group $VG_NAME already exists on the live system."
+fi
 
-  read -r -p "Type ERASE (all caps) to continue: " erase_confirm
-  if [[ "$erase_confirm" != "ERASE" ]]; then
-    die "Aborted by user."
+verbose "All data on the following disks will be lost:"
+for disk in "${disks[@]}"; do
+  verbose "${role[$disk]} disk, sanitize: ${action[$disk]}"
+  lsblk -d -o PATH,SIZE,MODEL,SERIAL "$disk"
+done
+read -r -p "Type ERASE to confirm this plan: " confirm
+[[ "$confirm" == ERASE ]] || die "Aborted by user."
+for disk in "${disks[@]}"; do
+  check_confirmed_disk "$disk" "${seq[$disk]}"
+  if [[ "${action[$disk]}" != skip ]]; then
+    expected_ctrl=${controller[$disk]}
+    expected_action=${action[$disk]}
+    plan_sanitize "$disk"
+    [[ "${controller[$disk]}" == "$expected_ctrl" && "${action[$disk]}" == "$expected_action" ]] ||
+      die "The confirmed sanitize plan changed."
+    run nvme sanitize "$expected_ctrl" -a "$expected_action"
+    check_nvme_sanitize "$expected_ctrl"
   fi
-
-  for drive in "${selected_drives[@]}"; do
-    secure_erase_nvme "$drive"
-  done
-  verbose "Secure erase completed successfully."
-fi
-
-# --- target disk selection & partitioning ------------------------------------
-verbose "Listing NVMe devices for installation target selection..."
-nvme list
-
-read -r -p "Enter the target NVMe namespace device for installation (e.g. /dev/nvme0n1): " TARGET_DISK
-if [[ ! "$TARGET_DISK" =~ ^/dev/nvme[0-9]+n[0-9]+$ ]]; then
-  die "Invalid target: $TARGET_DISK (expected a namespace device like /dev/nvme0n1)."
-fi
-if [[ ! -b "$TARGET_DISK" ]]; then
-  die "$TARGET_DISK is not a block device."
-fi
-
-verbose "Selected target disk:"
-lsblk "$TARGET_DISK"
-read -r -p "Partition $TARGET_DISK now? ALL DATA ON IT WILL BE LOST. [y/N] " part_confirm
-if [[ "$part_confirm" != [yY] ]]; then
-  die "Aborted by user."
-fi
-
+done
+check_confirmed_disk "$TARGET_DISK" "${seq[$TARGET_DISK]}"
 verbose "Partitioning $TARGET_DISK..."
 run sgdisk -o "$TARGET_DISK"
 run sgdisk -n 1:0:+1M -t 1:ef02 "$TARGET_DISK"
@@ -187,7 +222,7 @@ verbose "Partitioning of $TARGET_DISK complete."
 # --- LUKS + LVM --------------------------------------------------------------
 verbose "Setting up LVM on LUKS..."
 verbose "cryptsetup will ask you to set the passphrase (twice), then to unlock once."
-run cryptsetup luksFormat "${TARGET_DISK}p3" --batch-mode
+run cryptsetup luksFormat --type luks2 --batch-mode --verify-passphrase "${TARGET_DISK}p3"
 # --persistent writes the flags into the LUKS2 header, so sd-encrypt applies
 # them automatically on every boot (TRIM through dm-crypt + NVMe performance).
 run cryptsetup open "${TARGET_DISK}p3" cryptlvm \
@@ -230,9 +265,18 @@ run pacman -Syy
 verbose "Installing the base system with pacstrap..."
 run pacstrap -K /mnt "${PACSTRAP_PKGS[@]}" "${UCODE}-ucode"
 
+if [[ "$HOST" == pc ]]; then
+  create_games_drive "$GAMES_DISK" "$TARGET_DISK" "${seq[$GAMES_DISK]}"
+fi
+
 # --- fstab -------------------------------------------------------------------
 verbose "Generating fstab..."
-genfstab -U /mnt > /mnt/etc/fstab
+# genfstab enumerates swap for the whole live system. Keep the filesystems
+# mounted under /mnt and add only the swap LV created for this installation.
+swap_uuid=$(blkid -s UUID -o value "/dev/$VG_NAME/swap")
+[[ -n "$swap_uuid" ]] || die "Cannot identify the target swap LV."
+genfstab -U /mnt | awk 'NF && $1 !~ /^#/ && $3 != "swap"' > /mnt/etc/fstab
+printf 'UUID=%s\tnone\tswap\tdefaults\t0 0\n' "$swap_uuid" >> /mnt/etc/fstab
 run sed -i 's/relatime/noatime/g' /mnt/etc/fstab
 run sed -i '/\/boot/ s/fmask=[0-9]\{4\}/fmask=0137/; s/dmask=[0-9]\{4\}/dmask=0027/' /mnt/etc/fstab
 verbose "fstab written (noatime, ESP fmask=0137/dmask=0027)."
@@ -245,6 +289,57 @@ run install -m 700 "$SCRIPT_DIR/01-post-chroot.sh" "$STAGE_DIR/01-post-chroot.sh
 run install -m 600 "$SCRIPT_DIR/lib.sh" "$STAGE_DIR/lib.sh"
 run install -m 600 "$SCRIPT_DIR/defaults.env" "$STAGE_DIR/defaults.env"
 run install -m 600 "$HOST_ENV" "$STAGE_DIR/host.env"
+# Include only the layers selected for this installation. Archive private
+# modes for new files and preserve the executable bit of tracked scripts.
+for layer in common user; do
+  case "$layer" in
+    common) source_dir="$REPO_DIR/home/common" ;;
+    user)   source_dir="$REPO_DIR/home/users/$USERNAME" ;;
+  esac
+  if [[ -d "$source_dir" ]]; then
+    run tar --create --file="$STAGE_DIR/home-$layer.tar" --mode='go-rwx' \
+      --directory="$source_dir" .
+  fi
+done
+# Only repository-maintained system files go to /etc.
+for source_dir in "$REPO_DIR/system/users/$USERNAME" "$REPO_DIR/system/hosts/$HOST"; do
+  if [[ -d "$source_dir" ]]; then
+    run install -d -m 700 "$STAGE_DIR/etc"
+    run cp -R "$source_dir/." "$STAGE_DIR/etc/"
+  fi
+done
+if [[ "$HOST" == pc ]]; then
+  profiles_dir="$STAGE_DIR/etc/NetworkManager/system-connections"
+  for profile in "$profiles_dir"/*.nmconnection; do
+    IFS= read -r profile_uuid < /proc/sys/kernel/random/uuid
+    sed -i '/^\[connection\]$/a uuid='"$profile_uuid" "$profile"
+  done
+  bridge_profile="$profiles_dir/bridge0.nmconnection"
+  [[ -f "$bridge_profile" ]] || die "Missing bridge0 profile."
+  printf '\n[ethernet]\ncloned-mac-address=%s\n' "$bridge_mac" >> "$bridge_profile"
+
+  # Store pool identities with the staged files so retries reuse the same UUIDs.
+  pool_dir="$STAGE_DIR/etc/libvirt/storage"
+  run mkdir -p "$pool_dir"
+  for pool in default ISOs VMs; do
+    case "$pool" in
+      default) target=/var/lib/libvirt/images ;;
+      ISOs)    target="/home/$USERNAME/VMs/isos" ;;
+      VMs)     target="/home/$USERNAME/VMs/disks" ;;
+    esac
+    IFS= read -r pool_uuid < /proc/sys/kernel/random/uuid
+    cat > "$pool_dir/$pool.xml" <<EOF
+<pool type='dir'>
+  <name>$pool</name>
+  <uuid>$pool_uuid</uuid>
+  <target><path>$target</path></target>
+</pool>
+EOF
+  done
+fi
+if [[ "$USERNAME" == mss ]]; then
+  run install -m 600 "$SCRIPT_DIR/setup-zsh.sh" "$STAGE_DIR/setup-zsh.sh"
+fi
 cat > "$STAGE_DIR/state.env" <<EOF
 # Generated by 00-pre-chroot.sh
 TARGET_DISK="$TARGET_DISK"
@@ -256,20 +351,20 @@ verbose "Staged 01-post-chroot.sh, lib.sh, env files and state.env."
 read -r -p "Run 01-post-chroot.sh inside arch-chroot now? [Y/n] " chroot_confirm
 if [[ "$chroot_confirm" == [nN] ]]; then
   verbose "Manual mode. To continue:"
-  verbose "  arch-chroot /mnt /root/install/01-post-chroot.sh"
+  verbose "  arch-chroot -S /mnt /root/install/01-post-chroot.sh"
   verbose "Afterwards: rm -rf /mnt/root/install, then umount -R /mnt and reboot."
   exit 0
 fi
 
 verbose "Entering chroot to run 01-post-chroot.sh..."
-if arch-chroot /mnt /root/install/01-post-chroot.sh; then
+if arch-chroot -S /mnt /root/install/01-post-chroot.sh; then
   run rm -rf "$STAGE_DIR"
   verbose "Removed staging files from /root/install."
   verbose "Installation complete. Next: umount -R /mnt && reboot"
 else
   error_message "01-post-chroot.sh failed inside the chroot."
   error_message "The staged files are kept at /mnt/root/install."
-  error_message "Fix the problem, then continue manually with: arch-chroot /mnt"
+  error_message "Fix the problem, then continue manually with: arch-chroot -S /mnt"
   error_message "Note: 01-post-chroot.sh is not idempotent; re-run only the missing steps."
   exit 1
 fi

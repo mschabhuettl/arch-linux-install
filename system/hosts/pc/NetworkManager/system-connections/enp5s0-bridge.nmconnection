@@ -1,0 +1,13 @@
+[connection]
+id=Bridge connection 1
+type=ethernet
+interface-name=enp5s0
+controller=bridge0
+port-type=bridge
+zone=public
+
+[ethernet]
+
+[bridge-port]
+priority=32
+path-cost=100

@@ -2,7 +2,7 @@
 #
 # 01-post-chroot.sh - runs INSIDE the arch-chroot of the freshly installed
 # system. Normally invoked automatically by 00-pre-chroot.sh via:
-#   arch-chroot /mnt /root/install/01-post-chroot.sh
+#   arch-chroot -S /mnt /root/install/01-post-chroot.sh
 #
 # Expects lib.sh, defaults.env, host.env and state.env next to itself
 # (staged there by 00-pre-chroot.sh).
@@ -63,8 +63,9 @@ esac
 
 case "$POWER" in
   ppd) POWER_PKGS=(power-profiles-daemon) ;;
+  tuned) POWER_PKGS=(tuned) ;;
   tlp) POWER_PKGS=(tlp) ;;
-  *)   die "Unknown POWER '$POWER' (expected ppd or tlp)." ;;
+  *)   die "Unknown POWER '$POWER' (expected ppd, tuned or tlp)." ;;
 esac
 
 case "$TIMESYNC" in
@@ -90,11 +91,7 @@ echo "$HOSTNAME" > /etc/hostname
 verbose "Locale, keymap and hostname ($HOSTNAME) set."
 
 verbose "Configuring /etc/hosts."
-cat >> /etc/hosts <<EOF
-127.0.0.1       localhost
-::1             localhost
-127.0.1.1       $HOSTNAME
-EOF
+printf '127.0.1.1\t%s\n' "$HOSTNAME" >> /etc/hosts
 
 # --- root password -----------------------------------------------------------
 verbose "Setting root password."
@@ -110,7 +107,10 @@ run reflector --save /etc/pacman.d/mirrorlist --protocol https \
 
 # --- bootloader --------------------------------------------------------------
 verbose "Installing systemd-boot."
-run bootctl install
+esp="${TARGET_DISK}p2"
+[[ "$(findmnt -nro MAJ:MIN --mountpoint /boot)" == "$(lsblk -dnro MAJ:MIN "$esp")" ]] ||
+  die "The selected system disk's ESP is not mounted at /boot."
+run bootctl --esp-path=/boot --variables=yes install
 
 LUKS_UUID=$(blkid -s UUID -o value "${TARGET_DISK}p3")
 SWAP_UUID=$(blkid -s UUID -o value "/dev/$VG_NAME/swap")
@@ -140,18 +140,36 @@ initrd  /initramfs-linux.img
 options $CMDLINE
 EOF
 
-cat > /boot/loader/entries/arch-fallback.conf <<EOF
-title   Arch Linux (fallback initramfs)
-linux   /vmlinuz-linux
-initrd  /initramfs-linux-fallback.img
-options $CMDLINE
-EOF
 verbose "Bootloader installed and configured."
 
 # --- package installation (single interactive transaction) -------------------
 verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
 pkgs=("${COMMON_PKGS[@]}" "${GPU_PKGS[@]}" "${POWER_PKGS[@]}" "${TIMESYNC_PKGS[@]}" "${EXTRA_PKGS[@]}")
+if [[ "$GAMING" == 1 ]]; then
+  if ! pacman-conf --repo-list | grep -Fx multilib > /dev/null; then
+    cat >> /etc/pacman.conf <<'EOF'
+
+[multilib]
+Include = /etc/pacman.d/mirrorlist
+EOF
+  fi
+  pkgs+=("${GAMING_PKGS[@]}")
+fi
 run pacman -Syyu --needed "${pkgs[@]}"
+
+# Install selected /etc files without changing existing directories.
+if [[ -d "$SCRIPT_DIR/etc" ]]; then
+  (
+    cd "$SCRIPT_DIR/etc"
+    find . -type f -print0 | while IFS= read -r -d '' file; do
+      mode=0644
+      if [[ "$file" == ./NetworkManager/system-connections/*.nmconnection ]]; then
+        mode=0600
+      fi
+      install -Dm "$mode" -- "$file" "/etc/${file#./}"
+    done
+  )
+fi
 
 # --- initramfs (write all configs first, rebuild once) -----------------------
 verbose "Configuring mkinitcpio."
@@ -168,14 +186,26 @@ HOOKS=(${hooks[*]})
 MODULES=(${modules[*]})
 EOF
 
-if [[ "$GPU" == "nvidia" ]]; then
-  echo "options nvidia NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp" \
-    > /etc/modprobe.d/nvidia-power-management.conf
-  verbose "NVIDIA power management modprobe options written."
-fi
-
 verbose "Generating initramfs (single pass)."
 run mkinitcpio -P
+[[ -s /boot/vmlinuz-linux && -s /boot/initramfs-linux.img ]] ||
+  die "Missing kernel or initramfs on the ESP after mkinitcpio."
+if [[ -s /boot/initramfs-linux-fallback.img ]]; then
+  cat > /boot/loader/entries/arch-fallback.conf <<EOF
+title   Arch Linux (fallback initramfs)
+linux   /vmlinuz-linux
+initrd  /initramfs-linux-fallback.img
+options $CMDLINE
+EOF
+fi
+
+# Verify the active EFI entry references this ESP, the installed loader and
+# a boot number actually present in BootOrder (an old same-name entry is insufficient).
+esp_uuid=$(blkid -s PARTUUID -o value "$esp")
+[[ -n "$esp_uuid" && -s /boot/EFI/systemd/systemd-bootx64.efi ]] || die "Missing ESP identity or loader."
+if ! LC_ALL=C efibootmgr -v | firmware_has_loader "$esp_uuid"; then
+  die "UEFI BootOrder has no active systemd-boot entry for $esp. Inspect efibootmgr -v before rebooting."
+fi
 
 # --- services ----------------------------------------------------------------
 verbose "Configuring services."
@@ -208,6 +238,10 @@ case "$TIMESYNC" in
 esac
 
 case "$POWER" in
+  tuned)
+    run systemctl mask power-profiles-daemon.service
+    run systemctl enable tuned.service
+    ;;
   ppd)
     run systemctl enable power-profiles-daemon.service
     ;;
@@ -218,10 +252,20 @@ case "$POWER" in
     ;;
 esac
 
-if [[ "$GPU" == "nvidia" ]]; then
-  run systemctl enable nvidia-suspend.service nvidia-hibernate.service nvidia-resume.service
-fi
 verbose "Services configured."
+
+if [[ "$HOST" == pc ]]; then
+  if [[ "$(firewall-offline-cmd --get-default-zone)" != public ]]; then
+    run firewall-offline-cmd --set-default-zone=public
+  fi
+  run firewall-offline-cmd --zone=libvirt --add-interface=virbr0
+  run firewall-offline-cmd --check-config
+  run systemctl enable libvirtd.service
+  run install -d -m 0755 /etc/libvirt/qemu/networks/autostart
+  for network in default nwbridge; do
+    run ln -sfn "../$network.xml" "/etc/libvirt/qemu/networks/autostart/$network.xml"
+  done
+fi
 
 # --- sudo --------------------------------------------------------------------
 verbose "Configuring sudo (wheel group) via /etc/sudoers.d/ drop-in."
@@ -233,7 +277,17 @@ rm -f "$sudoers_tmp"
 
 # --- user --------------------------------------------------------------------
 verbose "Creating user '$USERNAME'."
-useradd_args=(-m -g users -G "wheel,audio,video,games,power" -s /bin/zsh)
+user_groups="wheel,audio,video,games,power"
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  user_groups+=",uucp"
+fi
+if [[ "$GAMING" == 1 ]]; then
+  user_groups+=",gamemode"
+fi
+if [[ "$HOST" == pc ]]; then
+  user_groups+=",libvirt,kvm,vboxusers"
+fi
+useradd_args=(-m -g users -G "$user_groups" -s /bin/zsh)
 if [[ -n "${USER_UID:-}" ]]; then
   useradd_args+=(-u "$USER_UID")
 fi
@@ -256,46 +310,79 @@ XDG_DATA_HOME    DEFAULT=@{HOME}/.local/share
 XDG_STATE_HOME   DEFAULT=@{HOME}/.local/state
 EOF
 
-# --- per-user KDE defaults ---------------------------------------------------
-verbose "Creating /home/$USERNAME/.config."
-run install -d -m 755 -o "$USERNAME" -g users "/home/$USERNAME/.config"
+# --- user configuration ------------------------------------------------------
+# Root reads the staged archives. Only the new user writes into their home.
+for layer in common user; do
+  archive="$SCRIPT_DIR/home-$layer.tar"
+  if [[ -f "$archive" ]]; then
+    verbose "Applying $layer home configuration for '$USERNAME'."
+    run setpriv --reuid "$USERNAME" --regid users --init-groups \
+      tar --extract --file=- --directory="/home/$USERNAME" \
+      --no-same-owner --same-permissions --no-overwrite-dir < "$archive"
+  fi
+done
 
-verbose "Creating kxkbrc keyboard layout configuration."
-install -m 600 -o "$USERNAME" -g users /dev/stdin "/home/$USERNAME/.config/kxkbrc" <<'EOF'
-[Layout]
-LayoutList=at
-Model=pc105
-Use=true
-VariantList=nodeadkeys
-EOF
+if [[ "$HOST" == pc ]]; then
+  user_home="/home/$USERNAME"
+  vm_dir="$user_home/VMs"
+  run install -d -o "$USERNAME" -g users -m 0700 "$vm_dir" "$vm_dir/disks" "$vm_dir/isos"
+  run setfacl -m u:libvirt-qemu:--x,g::---,m::--x,o::--- "$user_home"
+  run setfacl -m u:libvirt-qemu:rwx,g::---,m::rwx,o::---,d:u::rwx,d:u:libvirt-qemu:rwx,d:g::---,d:m::rwx,d:o::--- \
+    "$vm_dir" "$vm_dir/disks" "$vm_dir/isos"
 
-verbose "Creating plasma-localerc."
-install -m 600 -o "$USERNAME" -g users /dev/stdin "/home/$USERNAME/.config/plasma-localerc" <<'EOF'
-[Formats]
-LANG=en_US.UTF-8
-LC_ADDRESS=de_AT.UTF-8
-LC_MEASUREMENT=de_AT.UTF-8
-LC_MONETARY=de_AT.UTF-8
-LC_NAME=de_AT.UTF-8
-LC_NUMERIC=de_AT.UTF-8
-LC_PAPER=de_AT.UTF-8
-LC_TELEPHONE=de_AT.UTF-8
-LC_TIME=de_AT.UTF-8
-EOF
+  run install -d -o "$USERNAME" -g users -m 0700 "$user_home/.config/libvirt"
+  run install -o "$USERNAME" -g users -m 0600 /dev/stdin "$user_home/.config/libvirt/libvirt.conf" \
+    <<< 'uri_default = "qemu:///system"'
+  run mkdir -p /var/lib/libvirt/images /etc/libvirt/storage/autostart
+  for pool in default ISOs VMs; do
+    run ln -sfn "../$pool.xml" "/etc/libvirt/storage/autostart/$pool.xml"
+  done
+fi
 
-# --- ssh hardening -----------------------------------------------------------
-# PasswordAuthentication is left commented out for now so you can copy files
-# over with a password during initial setup. Uncomment the line (or set it to
-# no) once your public key is deployed to lock SSH down to key-only logins.
-verbose "Writing SSH drop-in (password login still enabled for initial setup)."
-run install -d -m 755 /etc/ssh/sshd_config.d
-cat > /etc/ssh/sshd_config.d/10-hardening.conf <<'EOF'
-# PasswordAuthentication no
-PermitRootLogin no
-EOF
+if [[ "$USERNAME" == mss ]]; then
+  git_user=(setpriv --reuid "$USERNAME" --regid users --init-groups
+    env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" git config --global)
+  read -r -p "Git commit author name for $USERNAME (Enter to configure later): " author_name
+  if [[ -n "$author_name" ]]; then
+    read -r -p "Git commit email (Enter to skip both): " author_email
+    if [[ -n "$author_email" ]]; then
+      "${git_user[@]}" user.name "$author_name"
+      "${git_user[@]}" user.email "$author_email"
+    fi
+  fi
+fi
+
+if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
+  run setpriv --reuid "$USERNAME" --regid users --init-groups \
+    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"
+fi
+
+# Bootstrap the AUR helper as the desktop user after sudo and passwd are set.
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  if ! pacman -Q yay >/dev/null 2>&1; then
+    verbose "Building yay. If sudo asks, enter the new password for '$USERNAME'."
+    run setpriv --reuid "$USERNAME" --regid users --init-groups \
+      env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -euc '
+        build_dir=$(mktemp -d)
+        cleanup() { rm -rf -- "$build_dir"; }
+        trap cleanup EXIT
+        cd "$build_dir"
+        git clone https://aur.archlinux.org/yay.git .
+        makepkg -si
+      '
+  fi
+  aur_pkgs=(
+    brother-mfc-j5910dw plymouth-theme-arch-os ttf-meslo-nerd-font-powerlevel10k
+    arduino-ide-bin cc65-git code-features code-marketplace orca-slicer ventoy-bin
+  )
+  if [[ "$HOST" == pc ]]; then
+    aur_pkgs+=(virtio-win)
+  fi
+  verbose "Installing AUR packages for $HOST."
+  run setpriv --reuid "$USERNAME" --regid users --init-groups \
+    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" \
+    yay -S --needed "${aur_pkgs[@]}"
+fi
 
 verbose "Post-chroot setup complete."
-verbose "Reminder: SSH password login is still ON. After deploying your key to"
-verbose "/home/$USERNAME/.ssh/authorized_keys, uncomment PasswordAuthentication no"
-verbose "in /etc/ssh/sshd_config.d/10-hardening.conf and restart sshd."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."

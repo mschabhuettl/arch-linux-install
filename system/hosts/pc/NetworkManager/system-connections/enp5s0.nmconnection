@@ -1,0 +1,15 @@
+[connection]
+id=Wired connection 1
+type=ethernet
+interface-name=enp5s0
+autoconnect-priority=-999
+autoconnect=false
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=3

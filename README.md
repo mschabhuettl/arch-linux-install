@@ -23,11 +23,11 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 `00-pre-chroot.sh` (run from the Arch live ISO):
 
-- Optional NVMe secure erase per controller device (press Enter at the drive
-  prompt to skip): `nvme format -s 2`, sanitize crypto-erase, sanitize
-  block-erase, `nvme format -s 2` again, with progress polling via the
-  human-readable sanitize log and a confirmation step that shows model and
-  serial and requires typing `ERASE`.
+- Apply the console keymap before passwords. Select the disks by role, check
+  their size and usage, and confirm the complete plan with model and serial.
+  Optional hardware sanitization uses one supported method per disk (crypto
+  erase preferred, then block erase). It requires a single allocated namespace
+  on a locally attached PCIe subsystem with a single visible controller.
 - GPT partitioning of the target namespace device: 1M BIOS boot (ef02),
   1G EFI system partition, remainder LUKS2 (8309).
 - LUKS2 with `--allow-discards` and the two no-workqueue performance flags
@@ -36,34 +36,33 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 - CacheServer entries and reflector mirrorlist for the live system, then
   `pacstrap` and an fstab with `noatime`.
 - Stages `01-post-chroot.sh` plus its env files into `/mnt/root/install` and
-  offers to run it inside `arch-chroot` automatically.
+  offers to run it inside `arch-chroot -S` automatically.
 
 `01-post-chroot.sh` (runs inside the chroot):
 
 - Timezone, locales, keymap, hostname, hosts file, root password.
 - systemd-boot with hibernation support (`resume=`) and boot entries built
   from the host config. CPU microcode is included in the initramfs via the
-  mkinitcpio `microcode` hook.
+  mkinitcpio `microcode` hook. The installer verifies the loader file and
+  an active BootOrder entry referencing the correct EFI partition.
 - One interactive `pacman -Syyu --needed` transaction that force-refreshes the
   package databases, fully upgrades the new system and installs KDE Plasma,
   applications, and the GPU / power / timesync packages selected by the host
   env.
 - mkinitcpio configured through `/etc/mkinitcpio.conf.d/90-install.conf`
-  (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules and
-  power management options on nvidia) with a single `mkinitcpio -P`.
+  (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules on nvidia) with a single `mkinitcpio -P`.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
   cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
   at boot and reflector.timer overridden via a systemd drop-in to run daily,
-  plus the per-host timesync and power daemon; NVIDIA suspend/resume services
-  on nvidia hosts.
+  plus the per-host timesync and power daemon. NVIDIA suspend/resume uses
+  the defaults supplied by the current driver packages.
 - sudo via a validated `/etc/sudoers.d/` drop-in, user creation with zsh,
   XDG user directories, pam_env XDG base dirs, KDE keyboard and locale
-  defaults, root login over SSH disabled (password auth left on for initial
-  setup, ready to switch to key-only).
+  defaults. SSH server access follows the packaged OpenSSH configuration.
 
 ## Usage
 
-On the Arch live ISO (curl, tar and jq are already included, nothing to
+Boot the Arch live ISO in UEFI mode. On the ISO (curl, tar and jq are already included, nothing to
 install first):
 
 ```
@@ -75,12 +74,27 @@ main; put a tag or commit in the archive URL instead if you ever need a
 fixed revision.
 
 Answer the prompts. At the end the script offers to run `01-post-chroot.sh`
-inside `arch-chroot` automatically (default: yes). Afterwards:
+inside `arch-chroot -S` automatically (default: yes). Afterwards:
 
 ```
 umount -R /mnt
 reboot
 ```
+
+### Desktop games drive
+
+The `pc` install recreates a separate NVMe games disk. Confirm both disk
+roles before partitioning, even when you skip optional hardware sanitize.
+
+The games disk gets one GPT partition, a fresh LUKS2 container and ext4
+(label `games`, 0% reserved blocks). Set a new recovery passphrase when
+prompted. A fresh root-only key on the encrypted system volume unlocks
+`cryptgames` at boot. A header backup resides in `/root/luks-backups/`.
+The installer writes the new UUIDs to crypttab and fstab, grants the
+`games` group inherited write access under `/data/games` and creates an empty
+`/data/games/SteamLibrary`. After login, install Steam and select that folder
+in its Storage settings.
+No previous games key is needed to initialize the disk.
 
 ## Host configuration
 
@@ -94,23 +108,87 @@ Per-host switches in `hosts/<host>.env`:
 | `UCODE`         | `amd` or `intel` (microcode package + initramfs)     |
 | `GPU`           | `nvidia`, `amdgpu` or `intel`                        |
 | `TIMESYNC`      | `timesyncd` or `chrony`                              |
-| `POWER`         | `ppd` (power-profiles-daemon) or `tlp`               |
+| `POWER`         | `ppd`, `tlp` or `tuned`               |
 | `MODULES_EXTRA` | Extra initramfs modules (e.g. NIC drivers)           |
+| `GAMING`        | Enable multilib, the shared gaming tools and the GameMode group |
 | `EXTRA_PKGS`    | Host-only packages, same transaction as the rest     |
 | `CMDLINE_EXTRA` | Appended to the kernel command line                  |
 
 Shared constants (user name, VG name, timezone, cache server, package sets)
-live in `common/defaults.env`. `USERNAME` and `USER_UID` can be overridden
-per host, see `hosts/nb-nee.env`.
+live in `common/defaults.env`. Hosts can override `USERNAME`, as in
+`hosts/nb-nee.env`. All included profiles let `useradd` choose an available
+UID. When restoring files with numeric ownership, compare their owner with
+the new account's UID (`id -u`).
+
+The `pc` and `nb` profiles share the development, serial, network and
+archive tools in `MATTHIAS_PKGS`, including btrfs-progs and Prism Launcher.
+Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
+fastfetch and dialog. They bootstrap yay as the new user and install the
+Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
+for Powerlevel10k, Arduino IDE, cc65-git, code-features, code-marketplace,
+OrcaSlicer and Ventoy. Both profiles pair cc65-git with the VICE emulator
+from the official repositories. The desktop also installs virtio-win for Windows guests.
+Select the printer connection in CUPS after login. Enter the new user password
+if sudo prompts during the build. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
+with DKMS modules alongside libvirt and virt-manager. It also installs
+guestfs-tools, hashcat, MediathekView and ntsync-autoload. Both select Gamescope, MangoHud
+and GameMode. The desktop
+requests the NVIDIA 32-bit driver and the notebook requests the Mesa/Radeon
+drivers explicitly.
+
+## Personal configuration
+
+The shared KDE defaults are the Austrian keyboard layout in `kxkbrc` and
+the regional formats in `plasma-localerc`. Configure the desktop in Plasma
+after first login.
+
+For `mss`, new Git repositories start on `main`. During installation, enter
+your commit author name and email to save them in your personal Git config,
+or press Enter to configure the identity later.
+
+The `mss` profile enables the packaged SSH agent socket and sets
+`SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It clones
+Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting and the Powerlevel10k
+theme into the user's home. Konsole opens `Profile 1` by default with
+`/bin/zsh` and the installed MesloLGS NF font at 16 pt.
+To use your existing Powerlevel10k prompt, restore your own `~/.zshrc`
+and `~/.p10k.zsh` after installation. The former selects the theme and
+plugins and sources the latter for the prompt layout.
+
+Files under `system/users/<user>/` and `system/hosts/<host>/` are installed
+relative to `/etc`. Both personal profiles configure parallel make jobs and
+the split-lock sysctl and set `vm.max_map_count = 2147483642` for gaming.
+Both personal profiles grant serial port access via
+`uucp` for Arduino, pySerial and screen. The desktop selects Tuned's `virtual-host` profile. The notebook uses TLP.
+
+On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
+`enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).
+Before disk setup, the installer reads the permanent MAC of `enp5s0`.
+It assigns that MAC to `bridge0` and uses it for the DHCPv4 client ID, so
+the router can reuse the physical port's DHCP reservation after a reinstall.
+The installer generates a fresh UUID for each NetworkManager profile and
+saves it in the installed keyfile. On first load, libvirt generates and
+saves the two network UUIDs and the NAT bridge MAC.
+The direct DHCP profile for `enp5s0` is available for manual activation.
+The other two Ethernet ports use DHCP when connected. Libvirt autostarts
+`default` (NAT on `virbr0`, `192.168.122.0/24`) and `nwbridge` (guests on
+`bridge0`). Firewalld uses the public zone for the LAN and transfer VLAN,
+with SSH, KDE Connect and the DHCPv6 client service enabled. The NAT bridge
+uses the libvirt zone. After boot, check the active links with
+`nmcli connection show --active`, the VM networks with
+`virsh -c qemu:///system net-list --all` and zone membership with
+`sudo firewall-cmd --get-active-zones`.
+
+On the desktop, `virsh uri` defaults to `qemu:///system`. The directory
+pools `default` (`/var/lib/libvirt/images`), `ISOs` (`~/VMs/isos`) and
+`VMs` (`~/VMs/disks`) autostart with locally generated UUIDs. The QEMU
+account can traverse the home directory and has inherited read/write access
+in the VM tree. Check the result after boot with `virsh pool-list --all --details`.
 
 ## Notes
 
-- SSH root login is disabled (`PermitRootLogin no`). Password authentication
-  is left enabled for initial file transfers; `PasswordAuthentication no` sits
-  commented out in `/etc/ssh/sshd_config.d/10-hardening.conf`. After deploying
-  your public key, uncomment it and restart sshd to go key-only.
 - pacman runs interactively by design; answer its prompts.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
-  and continue manually via `arch-chroot /mnt` (the staged files are kept at
+  and continue manually via `arch-chroot -S /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).
-- plymouth is installed but intentionally left unconfigured for now.
+- Plymouth is installed as a package. Configure its theme and boot integration manually.
