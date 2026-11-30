@@ -253,6 +253,7 @@ for disk in "${disks[@]}"; do
   fi
   lsblk -d -o PATH,SIZE,MODEL,SERIAL "$disk"
 done
+verbose "At the end of installation, all UEFI Boot#### entries on this machine will be replaced by the new Arch boot entry. This includes other disks, Windows, USB and network boot."
 read -r -p "Type ERASE to confirm this plan: " confirm
 [[ "$confirm" == ERASE ]] || die "Aborted by user."
 for disk in "${disks[@]}"; do

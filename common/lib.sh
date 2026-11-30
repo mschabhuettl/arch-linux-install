@@ -117,16 +117,48 @@ check_confirmed_disk() {
 
 firmware_has_loader() {
   LC_ALL=C awk -v uuid="$1" '
-    /^BootOrder:/ { order = "," tolower($2) "," }
-    /^Boot[[:xdigit:]]{4}\*/ {
+    /^BootOrder:/ { order = tolower($2) }
+    /^Boot[[:xdigit:]]{4}[*[:space:]]/ {
+      count++
       line = tolower($0)
-      if (index(line, ",gpt," tolower(uuid) ",") &&
+      if (substr($0, 9, 1) == "*" && index(line, ",gpt," tolower(uuid) ",") &&
           line ~ /\\efi\\systemd\\systemd-bootx64\.efi([)[:space:]]|$)/)
-        entry[tolower(substr($1, 5, 4))] = 1
+        entry = tolower(substr($0, 5, 4))
     }
-    END {
-      for (id in entry) if (index(order, "," id ",")) exit 0
-      exit 1
-    }
+    END { exit !(count == 1 && entry != "" && order == entry) }
   '
 }
+
+replace_firmware_boot_entries() (
+  local esp_uuid=$1 efivars=$2 file
+  local guid=8be4df61-93ca-11d2-aa0d-00e098032b8c
+  local hex='[0-9A-Fa-f]'
+  local boot_glob="Boot$hex$hex$hex$hex-$guid"
+  [[ "$(findmnt -nro FSTYPE --target "$efivars")" == efivarfs && -r "$efivars" && -w "$efivars" ]] ||
+    die "Writable UEFI firmware variables are required."
+  cd -- "$efivars"
+  LC_ALL=C efibootmgr -v || die "Cannot read UEFI boot entries."
+  verbose "Replacing all firmware boot entries with the new Arch loader."
+  if [[ -e BootNext-$guid ]]; then
+    run efibootmgr -q -N
+  fi
+  # Enumerate the actual variables, including inactive entries outside BootOrder.
+  shopt -s nullglob
+  for file in $boot_glob; do
+    run efibootmgr -q -b "${file:4:4}" -B
+  done
+  if [[ -e BootOrder-$guid ]]; then
+    run efibootmgr -q -O
+  fi
+  if compgen -G "$boot_glob" >/dev/null || [[ -e BootNext-$guid || -e BootOrder-$guid ]]; then
+    die "UEFI retained old boot entries or boot selections. Inspect efibootmgr -v from the live ISO."
+  fi
+
+  run bootctl --esp-path=/boot --variables=yes install
+  # efibootmgr can omit an unreadable entry from its listing.
+  # shellcheck disable=SC2206 # Expand the same filename pattern used for deletion.
+  local registered=( $boot_glob )
+  if (( ${#registered[@]} != 1 )) || ! LC_ALL=C efibootmgr -v | firmware_has_loader "$esp_uuid"; then
+    die "Expected only the new active systemd-boot entry in UEFI BootOrder. Inspect efibootmgr -v before shutdown."
+  fi
+)
