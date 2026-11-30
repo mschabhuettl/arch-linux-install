@@ -25,9 +25,12 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 
 - Apply the console keymap before passwords. Select the disks by role, check
   their size and usage, and confirm the complete plan with model and serial.
-  Optional hardware sanitization uses one supported method per disk (crypto
-  erase preferred, then block erase). It requires a single allocated namespace
-  on a locally attached PCIe subsystem with a single visible controller.
+  Hardware sanitization defaults to yes for each selected NVMe disk. Enter
+  selects crypto erase when supported, otherwise block erase. Enter `n` to
+  skip sanitization for that disk. The installer requires a single allocated
+  namespace on a local PCIe subsystem with one visible controller. If the
+  initial checks fail, the installer stops before erasing any disk. Type `ERASE` at
+  the final disk summary to start the confirmed plan.
 - GPT partitioning of the target namespace device: 1M BIOS boot (ef02),
   1G EFI system partition, remainder LUKS2 (8309).
 - LUKS2 with `--allow-discards` and the two no-workqueue performance flags
@@ -126,10 +129,14 @@ Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
 fastfetch and dialog. They bootstrap yay as the new user and install the
 Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
 for Powerlevel10k, Arduino IDE, cc65-git, code-features, code-marketplace,
-OrcaSlicer and Ventoy. Both profiles pair cc65-git with the VICE emulator
+the prebuilt OrcaSlicer AppImage (`orca-slicer-bin`) and Ventoy.
+Both profiles pair cc65-git with the VICE emulator
 from the official repositories. The desktop also installs virtio-win for Windows guests.
-Select the printer connection in CUPS after login. Enter the new user password
-if sudo prompts during the build. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
+Select the printer connection in CUPS after login. On both personal profiles,
+yay cleans all selected build directories, skips the diff display and keeps
+build dependencies. These settings apply during installation and on later
+yay runs. For pacman, including calls from makepkg and yay, sudo waits for
+password input without a time limit. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
 with DKMS modules alongside libvirt and virt-manager. It also installs
 guestfs-tools, hashcat, MediathekView and ntsync-autoload. Both select Gamescope, MangoHud
 and GameMode. The desktop
