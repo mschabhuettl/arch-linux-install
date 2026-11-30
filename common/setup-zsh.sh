@@ -13,3 +13,10 @@ custom=.oh-my-zsh/custom
 checkout zsh-users/zsh-autosuggestions "$custom/plugins/zsh-autosuggestions"
 checkout zsh-users/zsh-syntax-highlighting "$custom/plugins/zsh-syntax-highlighting"
 checkout romkatv/powerlevel10k "$custom/themes/powerlevel10k"
+
+if [[ ! -e .zshrc && ! -L .zshrc ]]; then
+  cat > .zshrc <<'EOF'
+export ZSH="$HOME/.oh-my-zsh"
+source "$ZSH/oh-my-zsh.sh"
+EOF
+fi

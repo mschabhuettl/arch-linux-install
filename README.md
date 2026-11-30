@@ -170,8 +170,10 @@ or press Enter to configure the identity later.
 The `mss` profile enables the packaged SSH agent socket and sets
 `SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It clones
 Oh My Zsh, zsh-autosuggestions, zsh-syntax-highlighting and the Powerlevel10k
-theme into the user's home. Konsole opens `Profile 1` by default with
-`/bin/zsh` and the installed MesloLGS NF font at 16 pt.
+theme into the user's home. If `~/.zshrc` is missing, the installer creates
+one that loads Oh My Zsh so `omz update` works in a fresh interactive Zsh.
+Konsole opens `Profile 1` by default with `/bin/zsh` and the installed
+MesloLGS NF font at 16 pt.
 To use your existing Powerlevel10k prompt, restore your own `~/.zshrc`
 and `~/.p10k.zsh` after installation. The former selects the theme and
 plugins and sources the latter for the prompt layout.
