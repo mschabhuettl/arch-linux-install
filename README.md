@@ -152,6 +152,9 @@ Both personal profiles grant serial port access via
 
 On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
 `enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).
+Before disk setup, the installer reads the permanent MAC of `enp5s0`.
+It assigns that MAC to `bridge0` and uses it for the DHCPv4 client ID, so
+the router can reuse the physical port's DHCP reservation after a reinstall.
 The direct DHCP profile for `enp5s0` is available for manual activation.
 The other two Ethernet ports use DHCP when connected. Libvirt autostarts
 `default` (NAT on `virbr0`, `192.168.122.0/24`) and `nwbridge` (guests on

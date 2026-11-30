@@ -10,6 +10,7 @@ stp=false
 
 [ipv4]
 method=auto
+dhcp-client-id=mac
 
 [ipv6]
 method=auto

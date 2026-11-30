@@ -55,6 +55,17 @@ esac
 
 verbose "Installing host '$HOST' ($HOSTNAME)."
 
+if [[ "$HOST" == pc ]]; then
+  # Read the physical uplink on the live ISO, before confirming any disk erase.
+  require_tools ethtool
+  perm_addr=$(LC_ALL=C ethtool -P enp5s0) || die "Cannot read the permanent MAC of enp5s0."
+  bridge_mac=${perm_addr##* }
+  if [[ ! "$bridge_mac" =~ ^[[:xdigit:]][02468aAcCeE](:[[:xdigit:]]{2}){5}$ || "$bridge_mac" == 00:00:00:00:00:00 ]]; then
+    die "enp5s0 did not report a valid permanent unicast MAC."
+  fi
+  verbose "bridge0 will use the permanent MAC of enp5s0 ($bridge_mac) for DHCP."
+fi
+
 # --- timezone / NTP on the live system ---------------------------------------
 verbose "Setting up timezone and NTP."
 run loadkeys "$KEYMAP"
@@ -297,6 +308,11 @@ for source_dir in "$REPO_DIR/system/users/$USERNAME" "$REPO_DIR/system/hosts/$HO
     run cp -R "$source_dir/." "$STAGE_DIR/etc/"
   fi
 done
+if [[ "$HOST" == pc ]]; then
+  bridge_profile="$STAGE_DIR/etc/NetworkManager/system-connections/bridge0.nmconnection"
+  [[ -f "$bridge_profile" ]] || die "Missing bridge0 profile."
+  printf '\n[ethernet]\ncloned-mac-address=%s\n' "$bridge_mac" >> "$bridge_profile"
+fi
 if [[ "$USERNAME" == mss ]]; then
   run install -m 600 "$SCRIPT_DIR/setup-zsh.sh" "$STAGE_DIR/setup-zsh.sh"
 fi
