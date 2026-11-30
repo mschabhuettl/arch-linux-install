@@ -1,0 +1,16 @@
+[connection]
+id=bridge0
+uuid=95e378fe-4c81-4759-b126-1fc8afa02839
+type=bridge
+interface-name=bridge0
+autoconnect-ports=1
+
+[bridge]
+stp=false
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=3

@@ -1,0 +1,14 @@
+[connection]
+id=Bridge connection 1
+uuid=5667d5f4-0ab1-472b-837b-2e6756c9ef19
+type=ethernet
+interface-name=enp5s0
+controller=bridge0
+port-type=bridge
+zone=public
+
+[ethernet]
+
+[bridge-port]
+priority=32
+path-cost=100

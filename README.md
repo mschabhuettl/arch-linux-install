@@ -148,9 +148,19 @@ Files under `system/users/<user>/` and `system/hosts/<host>/` are installed
 relative to `/etc`. Both personal profiles configure parallel make jobs and
 the split-lock sysctl and set `vm.max_map_count = 2147483642` for gaming.
 Both personal profiles grant serial port access via
-`uucp` for Arduino, pySerial and screen. The desktop sets up libvirt/KVM,
-enables autostart of the packaged `default` NAT network and selects Tuned's
-`virtual-host` profile. The notebook uses TLP.
+`uucp` for Arduino, pySerial and screen. The desktop selects Tuned's `virtual-host` profile. The notebook uses TLP.
+
+On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
+`enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).
+The direct DHCP profile for `enp5s0` is available for manual activation.
+The other two Ethernet ports use DHCP when connected. Libvirt autostarts
+`default` (NAT on `virbr0`, `192.168.122.0/24`) and `nwbridge` (guests on
+`bridge0`). Firewalld uses the public zone for the LAN and transfer VLAN,
+with SSH, KDE Connect and the DHCPv6 client service enabled. The NAT bridge
+uses the libvirt zone. After boot, check the active links with
+`nmcli connection show --active`, the VM networks with
+`virsh -c qemu:///system net-list --all` and zone membership with
+`sudo firewall-cmd --get-active-zones`.
 
 ## Notes
 

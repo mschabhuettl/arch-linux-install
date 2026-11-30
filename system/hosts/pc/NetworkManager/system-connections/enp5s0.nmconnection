@@ -1,0 +1,16 @@
+[connection]
+id=Wired connection 1
+uuid=5818fd82-bd76-38ff-9625-657fd5c5ca99
+type=ethernet
+interface-name=enp5s0
+autoconnect-priority=-999
+autoconnect=false
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=3

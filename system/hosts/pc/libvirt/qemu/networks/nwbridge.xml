@@ -1,0 +1,6 @@
+<network>
+  <name>nwbridge</name>
+  <uuid>4a727ed3-2cb1-4aaf-ab4d-2acd80efb512</uuid>
+  <forward mode='bridge'/>
+  <bridge name='bridge0'/>
+</network>

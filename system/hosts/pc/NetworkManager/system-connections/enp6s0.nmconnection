@@ -1,0 +1,15 @@
+[connection]
+id=Wired connection 2
+uuid=97200899-ac4b-35c8-907f-5d5835e260e3
+type=ethernet
+interface-name=enp6s0
+autoconnect-priority=-999
+
+[ethernet]
+
+[ipv4]
+method=auto
+
+[ipv6]
+method=auto
+addr-gen-mode=3

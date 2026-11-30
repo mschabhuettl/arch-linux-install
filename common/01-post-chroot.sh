@@ -162,7 +162,11 @@ if [[ -d "$SCRIPT_DIR/etc" ]]; then
   (
     cd "$SCRIPT_DIR/etc"
     find . -type f -print0 | while IFS= read -r -d '' file; do
-      install -Dm644 -- "$file" "/etc/${file#./}"
+      mode=0644
+      if [[ "$file" == ./NetworkManager/system-connections/*.nmconnection ]]; then
+        mode=0600
+      fi
+      install -Dm "$mode" -- "$file" "/etc/${file#./}"
     done
   )
 fi
@@ -251,10 +255,16 @@ esac
 verbose "Services configured."
 
 if [[ "$HOST" == pc ]]; then
+  if [[ "$(firewall-offline-cmd --get-default-zone)" != public ]]; then
+    run firewall-offline-cmd --set-default-zone=public
+  fi
+  run firewall-offline-cmd --zone=libvirt --add-interface=virbr0
+  run firewall-offline-cmd --check-config
   run systemctl enable libvirtd.service
-  # Enable the packaged NAT network for first boot, before libvirtd is running.
   run install -d -m 0755 /etc/libvirt/qemu/networks/autostart
-  run ln -sfn ../default.xml /etc/libvirt/qemu/networks/autostart/default.xml
+  for network in default nwbridge; do
+    run ln -sfn "../$network.xml" "/etc/libvirt/qemu/networks/autostart/$network.xml"
+  done
 fi
 
 # --- sudo --------------------------------------------------------------------
