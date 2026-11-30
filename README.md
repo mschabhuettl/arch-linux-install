@@ -180,19 +180,32 @@ The PC tries the package cache at `192.168.160.103:9129` first for
 the normal mirrors. The live ISO and chroot use their existing network.
 After boot, the PC reaches the preferred address over VLAN 160.
 
-NB-Matthias uses the regular HTTPS mirrors from the live ISO onwards. After
-joining your home Wi-Fi, run `sudo /usr/local/sbin/pacman-home-wifi --trust-current`
-once. This records the active NetworkManager profile UUID locally. For new
-pacman transactions, NetworkManager enables the cache at `192.168.112.103`
-when the IPv4 route to it uses that connected WPA Personal Wi-Fi profile.
-Other Wi-Fi profiles, Ethernet and VPN routes use the regular mirrors.
-If the profile is recreated, register it again at home. Finish an ongoing
-download before switching networks: pacman reads its configuration at startup.
+NB-Matthias installs from the regular HTTPS mirrors. On the installed system,
+NetworkManager checks the NAS at `192.168.112.2:22` when the connection changes.
+Once the NAS proves its identity and the routes to the NAS and the cache use
+the same connected Ethernet or WPA Wi-Fi interface, pacman prefers
+`192.168.112.103:9129` for packages. Repository databases come from the mirrors.
+If the check fails, new transactions use the mirrors. The NAS check requires
+no SSH login. Pacoloco still serves packages over HTTP. Finish any running
+pacman transaction before switching networks.
 
-To update an existing NB-Matthias from this checkout, run
-`sudo bash common/setup-notebook-cache.sh` before registering the home
-profile. Check the current cache with `pacman-conf --repo core CacheServer`.
-An empty result means the normal mirrors are in use.
+On the trusted NAS console, run `ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_ed25519_key.pub`.
+Copy only the `SHA256:…` field directly to the notebook's local prompt during
+installation. Enter skips this step. To enroll later or after a NAS host-key
+change, run `sudo /usr/local/sbin/pacman-home-cache --trust-nas` on the
+installed notebook at home. The fingerprint stays local.
+
+To apply the change to an existing NB-Matthias, run these commands from this
+checkout while at home:
+
+```sh
+sudo bash common/setup-notebook-cache.sh &&
+  sudo pacman -Syu --needed python-paramiko &&
+  sudo /usr/local/sbin/pacman-home-cache --trust-nas
+```
+
+Check the result with `pacman-conf --repo core CacheServer`. It shows the
+cache URL at home and prints no URL when the regular mirrors are in use.
 
 On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
 `enp5s0` and VLAN 160 (`transfer`, `192.168.160.101/24`, no default route).

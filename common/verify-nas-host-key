@@ -1,0 +1,31 @@
+#!/usr/bin/python3
+"""Check a pinned NAS Ed25519 host key without attempting an SSH login."""
+import ipaddress
+import logging
+import signal
+import socket
+import sys
+
+import paramiko
+
+
+def matches(address, port, fingerprint):
+    with socket.create_connection((str(ipaddress.IPv4Address(address)), port), timeout=2) as sock:
+        with paramiko.Transport(sock) as transport:
+            transport.get_security_options().key_types = ("ssh-ed25519",)
+            transport.start_client(timeout=2)
+            # Only available after the server has signed the fresh key exchange.
+            return transport.get_remote_server_key().fingerprint == fingerprint
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3:
+        sys.exit("Usage: verify-nas-host-key IPV4 PORT (SHA256 fingerprint on stdin)")
+    logging.getLogger("paramiko").setLevel(logging.CRITICAL + 1)
+    signal.alarm(4)
+    try:
+        fingerprint = input()
+        ok = matches(sys.argv[1], int(sys.argv[2]), fingerprint)
+    except (EOFError, OSError, ValueError, OverflowError, paramiko.SSHException):
+        ok = False
+    sys.exit(0 if ok else 1)

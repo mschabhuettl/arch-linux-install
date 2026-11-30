@@ -60,7 +60,10 @@ add_cache_server() {
   tmp=$(mktemp "${conf}.XXXXXX")
   awk -v shared="$CACHE_SERVER" -v preferred="${PREFERRED_CACHE_SERVER:-}" \
       -v pc="$PC_CACHE_SERVER" -v mode="$mode" '
-    BEGIN { wifi_include = "/etc/pacman.d/home-wifi-cache/*/cache.conf" }
+    BEGIN {
+      old_include = "/etc/pacman.d/home-wifi-cache/*/cache.conf"
+      home_include = "/etc/pacman.d/home-network-cache/*/cache.conf"
+    }
     function value(line) {
       sub(/^[^=]*=[[:blank:]]*/, "", line)
       sub(/[[:blank:]]+$/, "", line)
@@ -70,14 +73,17 @@ add_cache_server() {
       managed = /^[[:blank:]]*\[(core|extra)\][[:blank:]]*$/ ||
                 ((preferred != "" || mode != "static") && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
       print
-      if (managed && mode == "home-wifi") print "Include = " wifi_include
+      if (managed && mode == "home-network") print "Include = " home_include
       if (managed && mode == "static") {
         if (preferred != "" && preferred != shared) print "CacheServer = " preferred
         print "CacheServer = " shared
       }
       next
     }
-    managed && /^[[:blank:]]*Include[[:blank:]]*=/ && value($0) == wifi_include { next }
+    managed && /^[[:blank:]]*Include[[:blank:]]*=/ {
+      path = value($0)
+      if (path == old_include || path == home_include) next
+    }
     managed && /^[[:blank:]]*CacheServer[[:blank:]]*=/ {
       url = value($0)
       if (url == shared || url == preferred || (mode != "static" && url == pc)) next
