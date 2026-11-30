@@ -1,6 +1,5 @@
 [connection]
 id=transfer
-uuid=26f474b8-4bd0-4cfb-bf21-91712c5a2da1
 type=vlan
 interface-name=transfer
 

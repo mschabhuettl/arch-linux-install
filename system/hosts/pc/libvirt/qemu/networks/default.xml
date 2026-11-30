@@ -1,9 +1,7 @@
 <network>
   <name>default</name>
-  <uuid>6700d860-6e79-42d5-a685-d85ac838b4bd</uuid>
   <forward mode='nat'/>
   <bridge name='virbr0' stp='on' delay='0'/>
-  <mac address='52:54:00:ac:e0:e4'/>
   <ip address='192.168.122.1' netmask='255.255.255.0'>
     <dhcp>
       <range start='192.168.122.2' end='192.168.122.254'/>

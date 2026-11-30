@@ -1,6 +1,5 @@
 [connection]
 id=Wired connection 3
-uuid=652bb62a-50e8-36e0-8eb4-432703ffd5f9
 type=ethernet
 interface-name=enp7s0
 autoconnect-priority=-999

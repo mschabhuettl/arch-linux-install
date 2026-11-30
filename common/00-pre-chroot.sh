@@ -309,7 +309,12 @@ for source_dir in "$REPO_DIR/system/users/$USERNAME" "$REPO_DIR/system/hosts/$HO
   fi
 done
 if [[ "$HOST" == pc ]]; then
-  bridge_profile="$STAGE_DIR/etc/NetworkManager/system-connections/bridge0.nmconnection"
+  profiles_dir="$STAGE_DIR/etc/NetworkManager/system-connections"
+  for profile in "$profiles_dir"/*.nmconnection; do
+    IFS= read -r profile_uuid < /proc/sys/kernel/random/uuid
+    sed -i '/^\[connection\]$/a uuid='"$profile_uuid" "$profile"
+  done
+  bridge_profile="$profiles_dir/bridge0.nmconnection"
   [[ -f "$bridge_profile" ]] || die "Missing bridge0 profile."
   printf '\n[ethernet]\ncloned-mac-address=%s\n' "$bridge_mac" >> "$bridge_profile"
 fi

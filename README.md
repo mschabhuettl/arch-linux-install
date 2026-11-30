@@ -115,8 +115,10 @@ Per-host switches in `hosts/<host>.env`:
 | `CMDLINE_EXTRA` | Appended to the kernel command line                  |
 
 Shared constants (user name, VG name, timezone, cache server, package sets)
-live in `common/defaults.env`. `USERNAME` and `USER_UID` can be overridden
-per host, see `hosts/nb-nee.env`.
+live in `common/defaults.env`. Hosts can override `USERNAME`, as in
+`hosts/nb-nee.env`. All included profiles let `useradd` choose an available
+UID. When restoring files with numeric ownership, compare their owner with
+the new account's UID (`id -u`).
 
 The `pc` and `nb` profiles share the development, serial, network and
 archive tools in `MATTHIAS_PKGS`, including btrfs-progs and Prism Launcher.
@@ -155,6 +157,9 @@ On PC-Matthias, NetworkManager starts the DHCP bridge `bridge0` on
 Before disk setup, the installer reads the permanent MAC of `enp5s0`.
 It assigns that MAC to `bridge0` and uses it for the DHCPv4 client ID, so
 the router can reuse the physical port's DHCP reservation after a reinstall.
+The installer generates a fresh UUID for each NetworkManager profile and
+saves it in the installed keyfile. On first load, libvirt generates and
+saves the two network UUIDs and the NAT bridge MAC.
 The direct DHCP profile for `enp5s0` is available for manual activation.
 The other two Ethernet ports use DHCP when connected. Libvirt autostarts
 `default` (NAT on `virbr0`, `192.168.122.0/24`) and `nwbridge` (guests on
