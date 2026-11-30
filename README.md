@@ -187,23 +187,24 @@ discovery to the selected audio plugins and gives PulseAudio its own plugin cach
 
 ### Pacoloco at home
 
-The PC and notebook assume they are at home during installation and after
-each boot until you explicitly enable verification. Pacman tries these
-servers in order, including when a VPN is connected or the notebook is away:
+During installation, both personal profiles use the shared LAN cache.
+After setup, pacman tries the servers below in order until you explicitly
+enable verification, including while a VPN is connected or the notebook is away.
 
-| Machine | First cache | Second cache | Fallback |
+| Machine and phase | First cache | Second cache | Fallback |
 | --- | --- | --- | --- |
-| PC-Matthias | `192.168.160.103:9129` | `192.168.112.103:9129` | HTTPS mirrors |
-| NB-Matthias | `192.168.112.103:9129` | — | HTTPS mirrors |
+| PC and notebook during installation (ISO and chroot) | `192.168.112.103:9129` | — | HTTPS mirrors |
+| Installed PC | `192.168.160.103:9129` | `192.168.112.103:9129` | HTTPS mirrors |
+| Installed notebook | `192.168.112.103:9129` | — | HTTPS mirrors |
 
 This applies to packages from `core`, `extra` and enabled `multilib`, including
 repository dependencies installed by yay. Repository databases come from the
 mirrors. AUR build sources use the URLs from each package's PKGBUILD.
 
-Both `pacstrap` and the chroot use the live ISO's network during installation.
-The PC's installed NetworkManager profile for VLAN 160 takes effect after
-boot. During a download, use `ip -4 route get 192.168.160.103` on the live ISO
-to see the route and `ss -ntp` to see which peer pacman is actually using.
+Both `pacstrap` and the chroot use the live ISO's network. The installer
+copies the PC's VLAN 160 profile into the target after the main pacman
+transaction. NetworkManager activates it at boot. After boot, use
+`ip -4 route get 192.168.160.103` to check the route.
 
 To enable verification on a particular machine, wait until it is installed
 and connected to the home LAN or Wi-Fi. Run
