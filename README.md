@@ -144,8 +144,9 @@ build dependencies. These settings apply during installation and on later
 yay runs. For pacman, including calls from makepkg and yay, sudo waits for
 password input without a time limit. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
 with DKMS modules alongside libvirt and virt-manager. It also installs
-guestfs-tools, hashcat, MediathekView and ntsync-autoload. Both select Gamescope, MangoHud
-and GameMode. The desktop
+guestfs-tools, hashcat and MediathekView. Both gaming profiles install Gamescope,
+MangoHud, GameMode and `ntsync-autoload`. The latter loads the kernel's
+`ntsync` module at boot for compatible Wine and Proton versions. The desktop
 requests the NVIDIA 32-bit driver and the notebook requests the Mesa/Radeon
 drivers explicitly.
 
