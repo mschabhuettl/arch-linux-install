@@ -103,11 +103,11 @@ run reflector --save /etc/pacman.d/mirrorlist --protocol https \
   --country "$REFLECTOR_COUNTRIES" --latest 5 --sort age
 
 # --- bootloader --------------------------------------------------------------
-verbose "Installing systemd-boot."
+verbose "Preparing systemd-boot files on the EFI System Partition."
 esp="${TARGET_DISK}p2"
 [[ "$(findmnt -nro MAJ:MIN --mountpoint /boot)" == "$(lsblk -dnro MAJ:MIN "$esp")" ]] ||
   die "The selected system disk's ESP is not mounted at /boot."
-run bootctl --esp-path=/boot --variables=yes install
+run bootctl --esp-path=/boot --variables=no install
 
 LUKS_UUID=$(blkid -s UUID -o value "${TARGET_DISK}p3")
 SWAP_UUID=$(blkid -s UUID -o value "/dev/$VG_NAME/swap")
@@ -143,7 +143,7 @@ initrd  /initramfs-linux.img
 options $CMDLINE
 EOF
 
-verbose "Bootloader installed and configured."
+verbose "Bootloader files and Arch boot entry prepared."
 
 # --- package installation (single interactive transaction) -------------------
 verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
@@ -206,14 +206,6 @@ linux   /vmlinuz-linux
 initrd  /initramfs-linux-fallback.img
 options $CMDLINE
 EOF
-fi
-
-# Verify the active EFI entry references this ESP, the installed loader and
-# a boot number actually present in BootOrder (an old same-name entry is insufficient).
-esp_uuid=$(blkid -s PARTUUID -o value "$esp")
-[[ -n "$esp_uuid" && -s /boot/EFI/systemd/systemd-bootx64.efi ]] || die "Missing ESP identity or loader."
-if ! LC_ALL=C efibootmgr -v | firmware_has_loader "$esp_uuid"; then
-  die "UEFI BootOrder has no active systemd-boot entry for $esp. Inspect efibootmgr -v before rebooting."
 fi
 
 # --- services ----------------------------------------------------------------
@@ -427,6 +419,17 @@ EOF
   # Package installation is complete. Set up cache selection for the first boot.
   run env SYSTEMD_OFFLINE=1 bash "$SCRIPT_DIR/setup-home-cache.sh" "$HOST"
 fi
+
+# Change the machine-wide firmware menu last, with the final boot files ready.
+esp_device=$(lsblk -dnro MAJ:MIN "$esp")
+[[ -n "$esp_device" && "$(findmnt -nro MAJ:MIN --mountpoint /boot)" == "$esp_device" ]] ||
+  die "The selected system disk's ESP is not mounted at /boot."
+esp_uuid=$(blkid -s PARTUUID -o value "$esp")
+[[ -n "$esp_uuid" ]] || die "Cannot identify the selected EFI System Partition."
+for file in /boot/{EFI/systemd/systemd-bootx64.efi,EFI/BOOT/BOOTX64.EFI,loader/entries/arch.conf,vmlinuz-linux,initramfs-linux.img}; do
+  [[ -s "$file" ]] || die "Missing or empty boot file: $file"
+done
+replace_firmware_boot_entries "$esp_uuid" /sys/firmware/efi/efivars
 
 verbose "Post-chroot setup complete."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."

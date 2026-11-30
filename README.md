@@ -3,9 +3,10 @@
 Host-parameterized Arch Linux install scripts for my machines. One shared
 implementation in `common/`, per-machine settings in `hosts/`.
 
-**Warning: these scripts irreversibly secure-erase NVMe drives and repartition
-the target disk. Do not run them unless you have read them and they match your
-hardware.**
+**The installer can irreversibly secure-erase NVMe drives. It repartitions
+the selected disks and replaces every UEFI firmware boot entry on the
+machine.** On all host profiles, the `ERASE` confirmation covers old boot
+entries for other disks, Windows, USB and network boot.
 
 ## Layout
 
@@ -53,8 +54,18 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
 - systemd-boot with hibernation support (`resume=`) and boot entries built
   from the host config. The default entry starts immediately (`timeout 0`).
   Hold Space at startup to open the boot menu. The mkinitcpio `microcode`
-  hook includes CPU microcode in the initramfs. The installer verifies the loader file and
-  an active BootOrder entry referencing the correct EFI partition.
+  hook includes CPU microcode in the initramfs. After the rest of the chroot
+  setup succeeds, the installer checks the normal and fallback EFI loaders,
+  the kernel, the final initramfs and the Arch boot entry on the selected ESP.
+  It clears all firmware `Boot####` options (including inactive and unordered
+  entries), the previous one-time selection and boot order, then registers
+  systemd-boot. It verifies that the new entry is active, points to this ESP
+  and is the sole entry in the boot order. Firmware can recreate device
+  options at the next power-on. Secure Boot key enrollment remains manual.
+  If a firmware write fails, the installer stops before shutdown. From the
+  live ISO with the target still mounted, use `efibootmgr -v` to inspect the
+  entries. To register the prepared loader again, run
+  `arch-chroot -S /mnt bootctl --esp-path=/boot --variables=yes install`.
 - One interactive `pacman -Syyu --needed` transaction that force-refreshes the
   package databases, fully upgrades the new system and installs KDE Plasma,
   applications, and the GPU / power / timesync packages selected by the host
