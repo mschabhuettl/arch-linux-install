@@ -11,7 +11,7 @@ require_secure_boot_setup() {
   setup=$(od -An -v -tu1 -j4 "$efivars/SetupMode-$guid") || die "Cannot read UEFI SetupMode."
   secure=$(od -An -v -tu1 -j4 "$efivars/SecureBoot-$guid") || die "Cannot read UEFI SecureBoot."
   if [[ ! $setup =~ ^[[:space:]]*1[[:space:]]*$ || ! $secure =~ ^[[:space:]]*0[[:space:]]*$ ]]; then
-    die "Select Reset to Setup Mode in the firmware, save, then boot the Arch USB. Expected SetupMode=1 and SecureBoot=0."
+    die "Open the firmware Secure Boot menu, choose Clear All Secure Boot Keys (or Reset to Setup Mode if supported), save and boot the Arch USB. Expected SetupMode=1 and SecureBoot=0."
   fi
 }
 

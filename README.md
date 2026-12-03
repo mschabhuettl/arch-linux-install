@@ -110,14 +110,13 @@ to the live ISO.
 
 ### Secure Boot
 
-For a fresh `pc` or `nb` install, back up any existing signing keys and firmware
-certificates you want to keep **before** clearing the platform key or erasing the
-disk. From the ThinkPad firmware, choose **Security → Secure Boot → Reset to
-Setup Mode**, confirm, save, then boot the official Arch USB in UEFI mode.
-On the desktop, use the equivalent Setup Mode option in firmware. This clears
-the Platform Key. Disabling enforcement alone leaves the old key enrolled.
-The installer reads SetupMode and SecureBoot before disk selection and expects
-Setup Mode active with enforcement off.
+For a fresh `pc` or `nb` install, select **Clear All Secure Boot Keys** in
+the firmware's Secure Boot menu, confirm, save and boot the Arch USB in UEFI
+mode. On the ThinkPad this menu is under **Security → Secure Boot**. Firmware
+that offers **Reset to Setup Mode** may also allow clearing just the Platform
+Key. Before disk selection the installer checks that SetupMode is 1 and
+SecureBoot is 0. The fresh installation uses newly generated keys for that
+machine and requires no backup of the previous keys.
 
 After the final boot loader install, the target system creates its own keys on
 the encrypted root volume. It signs the kernel, both installed loader copies,
@@ -131,7 +130,10 @@ certificates) and checks PK, KEK and db against the certificates in firmware.
 Press Enter at the usual power-off prompt. At the next power-on, remove the USB,
 enable Secure Boot in firmware and boot Arch from the internal drive. Check
 `sudo sbctl status` for **Secure Boot enabled** and **Setup Mode disabled**.
-Keep an encrypted backup of `/var/lib/sbctl/` off the machine.
+If you used **Clear All Secure Boot Keys**, also inspect the revocation list with
+`sudo efi-readvar -v dbx`. Firmware can clear this list, and `sbctl enroll-keys -m` writes PK, KEK and db only. If dbx is missing or empty, check for a
+**UEFI dbx** update with fwupd after boot. For future reinstalls you can keep
+an encrypted copy of the newly generated `/var/lib/sbctl/` off the machine.
 
 If enrollment or readback fails, leave the USB in place and the target mounted.
 From the live ISO, open `arch-chroot -S /mnt` and inspect `sbctl status`,
