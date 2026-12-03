@@ -42,6 +42,12 @@ source "$HOST_ENV"
 
 require_root
 [[ -d /sys/firmware/efi ]] || die "Boot the Arch ISO in UEFI mode for this systemd-boot installation."
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  # shellcheck source=secure-boot.sh
+  source "$SCRIPT_DIR/secure-boot.sh"
+  require_secure_boot_setup /sys/firmware/efi/efivars
+  verbose "Setup Mode confirmed. This install will enroll new Secure Boot keys for $HOST and Microsoft certificates."
+fi
 require_tools timedatectl nvme python3 jq sgdisk cryptsetup pvcreate vgcreate \
   lvcreate lvreduce mkfs.ext4 mkfs.fat mkswap reflector pacstrap genfstab \
   arch-chroot lsblk udevadm partprobe loadkeys numfmt findmnt vgs blkid
@@ -359,6 +365,7 @@ run install -m 600 "$SCRIPT_DIR/lib.sh" "$STAGE_DIR/lib.sh"
 run install -m 600 "$SCRIPT_DIR/defaults.env" "$STAGE_DIR/defaults.env"
 run install -m 600 "$HOST_ENV" "$STAGE_DIR/host.env"
 if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  run install -m 600 "$SCRIPT_DIR/secure-boot.sh" "$STAGE_DIR/secure-boot.sh"
   run install -m 755 "$SCRIPT_DIR/setup-home-cache.sh" "$SCRIPT_DIR/pacman-home-cache" \
     "$SCRIPT_DIR/verify-nas-host-key" "$STAGE_DIR/"
 fi

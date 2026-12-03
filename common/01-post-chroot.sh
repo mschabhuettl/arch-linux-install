@@ -430,6 +430,12 @@ for file in /boot/{EFI/systemd/systemd-bootx64.efi,EFI/BOOT/BOOTX64.EFI,loader/e
   [[ -s "$file" ]] || die "Missing or empty boot file: $file"
 done
 replace_firmware_boot_entries "$esp_uuid" /sys/firmware/efi/efivars
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  # shellcheck source=secure-boot.sh
+  source "$SCRIPT_DIR/secure-boot.sh"
+  configure_secure_boot /boot
+  verbose "After power-off, remove the USB, enable Secure Boot in UEFI and boot Arch. Check sbctl status after login."
+fi
 
 verbose "Post-chroot setup complete."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."
