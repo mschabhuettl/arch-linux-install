@@ -7,6 +7,8 @@ implementation in `common/`, per-machine settings in `hosts/`.
 the selected disks and replaces every UEFI firmware boot entry on the
 machine.** On all host profiles, the `ERASE` confirmation covers old boot
 entries for other disks, Windows, USB and network boot.
+The `pc` and `nb` profiles also enroll fresh, machine-specific Secure Boot keys.
+Prepare the firmware as described under [Secure Boot](#secure-boot) before starting.
 
 ## Layout
 
@@ -64,8 +66,8 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   Boot Manager can place that entry second on the same ESP. This firmware
   option points to `EFI/systemd/systemd-boot-fallbackx64.efi`. The Arch
   fallback initramfs is a separate choice inside systemd-boot. Firmware can
-  recreate device options at the next power-on. Secure Boot key enrollment remains manual.
-  If a firmware write fails, the installer stops before shutdown. From the
+  recreate device options at the next power-on.
+  If boot entry registration fails, the installer stops before shutdown. From the
   live ISO with the target still mounted, use `efibootmgr -v` to inspect the
   entries. To register the prepared loader again, run
   `arch-chroot -S /mnt bootctl --esp-path=/boot --variables=yes install`.
@@ -105,6 +107,39 @@ successful installation, press Enter at the final prompt to unmount
 `/mnt` recursively and power off the machine. Enter `n` to keep the
 target mounted for inspection. If unmounting fails, the installer exits
 to the live ISO.
+
+### Secure Boot
+
+For a fresh `pc` or `nb` install, select **Clear All Secure Boot Keys** in
+the firmware's Secure Boot menu, confirm, save and boot the Arch USB in UEFI
+mode. On the ThinkPad this menu is under **Security → Secure Boot**. Firmware
+that offers **Reset to Setup Mode** may also allow clearing just the Platform
+Key. Before disk selection the installer checks that SetupMode is 1 and
+SecureBoot is 0. The fresh installation uses newly generated keys for that
+machine and requires no backup of the previous keys.
+
+After the final boot loader install, the target system creates its own keys on
+the encrypted root volume. It signs the kernel, both installed loader copies,
+the optional systemd-boot update fallback when present, and a signed source for
+future `bootctl` updates. It registers those files with sbctl for package updates.
+The boot entries use external initramfs files, which the kernel signature does
+not cover. After verifying each signed image with the new db certificate, the
+installer enrolls its keys with `sbctl enroll-keys -m` (includes Microsoft
+certificates) and checks PK, KEK and db against the certificates in firmware.
+
+Press Enter at the usual power-off prompt. At the next power-on, remove the USB,
+enable Secure Boot in firmware and boot Arch from the internal drive. Check
+`sudo sbctl status` for **Secure Boot enabled** and **Setup Mode disabled**.
+If you used **Clear All Secure Boot Keys**, also inspect the revocation list with
+`sudo efi-readvar -v dbx`. Firmware can clear this list, and `sbctl enroll-keys -m` writes PK, KEK and db only. If dbx is missing or empty, check for a
+**UEFI dbx** update with fwupd after boot. For future reinstalls you can keep
+an encrypted copy of the newly generated `/var/lib/sbctl/` off the machine.
+
+If enrollment or readback fails, leave the USB in place and the target mounted.
+From the live ISO, open `arch-chroot -S /mnt` and inspect `sbctl status`,
+`sbctl list-enrolled-keys` and `sbctl list-files` before retrying. Keep the keys
+already generated in the target. An enrollment error can occur after some
+firmware variables have already been written.
 
 ### Desktop games drive
 
