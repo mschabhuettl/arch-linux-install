@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
 
       - name: shellcheck
-        run: git ls-files '*.sh' common/pacman-home-cache nas/identity-sshd | xargs shellcheck -x -P SCRIPTDIR -s bash
+        run: shellcheck -x -P SCRIPTDIR -s bash common/*.sh common/pacman-home-cache nas/identity-sshd tests/*.sh
 
       - name: Tests
         run: |
