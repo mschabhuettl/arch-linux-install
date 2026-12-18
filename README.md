@@ -261,10 +261,17 @@ transaction. NetworkManager activates it at boot. After boot, use
 `ip -4 route get 192.168.160.103` to check the route.
 
 To enable verification on a particular machine, wait until it is installed
-and connected to the home LAN or Wi-Fi. On the trusted NAS console, run
-`ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_mldsa44_ed25519_key.pub`. If the
-NAS has no such key yet, use `/etc/ssh/ssh_host_ed25519_key.pub` instead. On
-the PC or notebook, run this command and enter the `SHA256:…` field at the
+and connected to the home LAN or Wi-Fi. On the trusted NAS console, print
+the fingerprint of the strongest host key the NAS has:
+
+```sh
+for key in mldsa87_p384 mldsa44_ed25519 ed25519; do
+  f=/etc/ssh/ssh_host_${key}_key.pub
+  [ -e "$f" ] && { ssh-keygen -E sha256 -lf "$f"; break; }
+done
+```
+
+On the PC or notebook, run this command and enter the `SHA256:…` field at the
 local prompt:
 
 ```sh
@@ -278,13 +285,17 @@ mirrors when no cache qualifies. The NAS proves its identity without an SSH logi
 Pacoloco serves packages over HTTP in both modes. Repeat enrollment at home
 if the NAS host key changes.
 
-The check first asks the NAS for its hybrid post-quantum host key
-`ssh-mldsa44-ed25519`, which OpenSSH 10.6 and later provide. It combines
-ML-DSA-44 with Ed25519, and both signatures must verify. A NAS without that
-key proves its Ed25519 key instead. The enrolled fingerprint decides which
-key the NAS must prove. Once the NAS offers the post-quantum key, an Ed25519
-enrollment no longer matches, and pacman uses the mirrors until you enroll
-again with the new fingerprint.
+The check asks the NAS for its strongest hybrid post-quantum host key first:
+`ssh-mldsa87-p384` (ML-DSA-87 with ECDSA P-384, enabled in OpenSSH's
+development branch), then `ssh-mldsa44-ed25519` (ML-DSA-44 with Ed25519,
+OpenSSH 10.6 and later). Both parts of a hybrid signature must verify. A NAS
+without such a key proves its Ed25519 key instead. The enrolled fingerprint
+decides which key the NAS must prove. Whenever the NAS gains a stronger host
+key, the previous enrollment no longer matches, and pacman uses the mirrors
+until you enroll again with the new fingerprint. With python-paramiko 5.1 or
+later, the check also requires the post-quantum key exchange
+`mlkem768x25519-sha256`, which OpenSSH 9.9 and later offer, and it always
+uses AES-256-GCM.
 
 On the PC, the preferred cache uses the directly connected `transfer` VLAN
 160 on `bridge0`. The second cache uses the LAN route over `bridge0`. The PC
