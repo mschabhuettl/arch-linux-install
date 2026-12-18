@@ -129,12 +129,15 @@ if [[ -n "$CMDLINE_EXTRA" ]]; then
   CMDLINE+=" $CMDLINE_EXTRA"
 fi
 
-# Write the UKI preset before the package transaction, whose hooks already
+# Write the UKI presets before the package transaction, whose hooks already
 # run mkinitcpio. Without /etc/kernel/cmdline it would embed the ISO's.
 configure_uki / /boot "$CMDLINE"
-uki="/boot/$UKI_PATH"
+ukis=()
+for kernel in "${UKI_KERNELS[@]}"; do
+  ukis+=("/boot/$(uki_path "$kernel")")
+done
 
-verbose "Boot loader configuration and unified kernel image preset prepared."
+verbose "Boot loader configuration and unified kernel image presets prepared."
 
 # --- package installation (single interactive transaction) -------------------
 verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
@@ -186,11 +189,15 @@ HOOKS=(${hooks[*]})
 MODULES=(${modules[*]})
 EOF
 
-verbose "Generating the bootable unified kernel image before user and AUR setup."
+verbose "Generating the bootable unified kernel images before user and AUR setup."
 run mkinitcpio -P
-[[ -s "$uki" ]] || die "Missing unified kernel image $uki after mkinitcpio."
-# pacstrap built a separate initramfs before the UKI preset existed.
-run rm -f -- /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img
+for uki in "${ukis[@]}"; do
+  [[ -s "$uki" ]] || die "Missing unified kernel image $uki after mkinitcpio."
+done
+# pacstrap built a separate initramfs before the UKI presets existed.
+for kernel in "${UKI_KERNELS[@]}"; do
+  run rm -f -- "/boot/initramfs-$kernel.img" "/boot/initramfs-$kernel-fallback.img"
+done
 
 # --- services ----------------------------------------------------------------
 verbose "Configuring services."
@@ -417,9 +424,11 @@ Theme=$theme
 DeviceScale=1
 EOF
   run mkinitcpio -P
-  if ! lsinitcpio "$uki" | grep -E "^(\./|/)?usr/share/plymouth/themes/$theme/$theme\.plymouth$" > /dev/null; then
-    die "The unified kernel image does not contain the $theme Plymouth theme."
-  fi
+  for uki in "${ukis[@]}"; do
+    if ! lsinitcpio "$uki" | grep -E "^(\./|/)?usr/share/plymouth/themes/$theme/$theme\.plymouth$" > /dev/null; then
+      die "The unified kernel image $uki does not contain the $theme Plymouth theme."
+    fi
+  done
 
   # Package installation is complete. Set up cache selection for the first boot.
   run env SYSTEMD_OFFLINE=1 bash "$SCRIPT_DIR/setup-home-cache.sh" "$HOST"
@@ -431,7 +440,7 @@ esp_device=$(lsblk -dnro MAJ:MIN "$esp")
   die "The selected system disk's ESP is not mounted at /boot."
 esp_uuid=$(blkid -s PARTUUID -o value "$esp")
 [[ -n "$esp_uuid" ]] || die "Cannot identify the selected EFI System Partition."
-for file in /boot/EFI/systemd/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI /boot/loader/loader.conf "$uki"; do
+for file in /boot/EFI/systemd/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI /boot/loader/loader.conf "${ukis[@]}"; do
   [[ -s "$file" ]] || die "Missing or empty boot file: $file"
 done
 replace_firmware_boot_entries "$esp_uuid" /sys/firmware/efi/efivars

@@ -120,27 +120,36 @@ check_confirmed_disk() {
     die "The disk at $disk changed after confirmation."
 }
 
-# The unified kernel image on the ESP, relative to its mount point. It holds
-# the kernel, initramfs, microcode and command line under one signature.
-UKI_PATH=EFI/Linux/arch-linux.efi
+# Kernel packages with a unified kernel image (UKI) on the ESP. Each image
+# holds its kernel, initramfs, microcode and command line under one
+# signature. systemd-boot starts the first and offers linux-lts as fallback.
+UKI_KERNELS=(linux linux-lts)
 
-# Write the kernel command line, the mkinitcpio preset and the boot loader
-# configuration for the unified kernel image of the linux package.
+# Print the UKI path of a kernel package, relative to the ESP mount point.
+uki_path() {
+  printf 'EFI/Linux/arch-%s.efi\n' "$1"
+}
+
+# Write the kernel command line, the mkinitcpio presets and the boot loader
+# configuration for the unified kernel images.
 configure_uki() {
-  local root=$1 esp=$2 cmdline=$3
+  local root=$1 esp=$2 cmdline=$3 kernel first
   install -d -m 755 "$root/etc/kernel" "$root/etc/mkinitcpio.d" "$esp/EFI/Linux" "$esp/loader"
   # mkinitcpio would otherwise embed /proc/cmdline, here that of the live ISO.
   printf '%s\n' "$cmdline" > "$root/etc/kernel/cmdline"
-  cat > "$root/etc/mkinitcpio.d/linux.preset" <<EOF
-# mkinitcpio preset for the 'linux' package, written by the installer.
+  for kernel in "${UKI_KERNELS[@]}"; do
+    cat > "$root/etc/mkinitcpio.d/$kernel.preset" <<EOF
+# mkinitcpio preset for the '$kernel' package, written by the installer.
 # The UKI embeds the command line from /etc/kernel/cmdline. pacman still
 # copies the bare kernel to ALL_kver, but only the UKI gets signed.
-ALL_kver="/boot/vmlinuz-linux"
+ALL_kver="/boot/vmlinuz-$kernel"
 PRESETS=('default')
-default_uki="/boot/$UKI_PATH"
+default_uki="/boot/$(uki_path "$kernel")"
 EOF
+  done
+  first=$(uki_path "${UKI_KERNELS[0]}")
   cat > "$esp/loader/loader.conf" <<EOF
-default  ${UKI_PATH##*/}
+default  ${first##*/}
 timeout  0
 console-mode max
 editor   no

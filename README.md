@@ -65,28 +65,31 @@ tests/                             shell tests, also run by CI
 `01-post-chroot.sh` (runs inside the chroot):
 
 - Timezone, locales, keymap, hostname, hosts file, root password.
-- systemd-boot with hibernation support (`resume=`) and one unified kernel
-  image (UKI), `EFI/Linux/arch-linux.efi` on the ESP. mkinitcpio builds it
-  from the kernel, the initramfs with CPU microcode (`microcode` hook) and
-  the kernel command line in `/etc/kernel/cmdline`, which the host config
-  determines. systemd-boot finds the UKI without an entry file and starts it
-  immediately (`timeout 0`). Hold Space at startup to open the boot menu.
-  The installer writes its own `/etc/mkinitcpio.d/linux.preset`, which kernel
+- systemd-boot with hibernation support (`resume=`) and two unified kernel
+  images (UKIs) on the ESP: `EFI/Linux/arch-linux.efi` for the `linux`
+  kernel and `EFI/Linux/arch-linux-lts.efi` for `linux-lts` as a fallback.
+  mkinitcpio builds each from its kernel, the initramfs with CPU microcode
+  (`microcode` hook) and the kernel command line in `/etc/kernel/cmdline`,
+  which the host config determines. systemd-boot finds both UKIs without
+  entry files and starts `arch-linux.efi` immediately (`timeout 0`). Hold
+  Space at startup to open the boot menu, for example to start the LTS
+  kernel when a new `linux` release does not boot. The installer writes its
+  own `/etc/mkinitcpio.d/linux.preset` and `linux-lts.preset`, which kernel
   updates keep, and removes the separate initramfs that pacstrap created.
-  Like Arch's default preset, it builds no fallback image. To add one, put
-  `'fallback'` into `PRESETS` and set
+  Like Arch's default presets, they build no fallback image. To add one to
+  `linux.preset`, put `'fallback'` into `PRESETS` and set
   `fallback_uki="/boot/EFI/Linux/arch-linux-fallback.efi"` and
   `fallback_options="-S autodetect"`. After the rest of the chroot setup
   succeeds, the installer checks the normal and fallback EFI loaders, the
-  loader configuration and the UKI on the selected ESP.
+  loader configuration and both UKIs on the selected ESP.
   It clears all firmware `Boot####` options (including inactive and unordered
   entries), the previous one-time selection and boot order, then registers
   systemd-boot. It verifies that the active Linux Boot Manager is first in
   the boot order. Versions of bootctl that also register a Fallback Linux
   Boot Manager can place that entry second on the same ESP. This firmware
-  option points to `EFI/systemd/systemd-boot-fallbackx64.efi`. A fallback
-  UKI, if you add one, is a separate choice inside systemd-boot. Firmware can
-  recreate device options at the next power-on.
+  option points to `EFI/systemd/systemd-boot-fallbackx64.efi`. The LTS UKI
+  and a fallback UKI, if you add one, are separate choices inside
+  systemd-boot. Firmware can recreate device options at the next power-on.
   If boot entry registration fails, the installer stops before shutdown. From the
   live ISO with the target still mounted, use `efibootmgr -v` to inspect the
   entries. To register the prepared loader again, run
@@ -145,16 +148,17 @@ SecureBoot is 0. The fresh installation uses newly generated keys for that
 machine and requires no backup of the previous keys.
 
 After the final boot loader install, the target system creates its own keys on
-the encrypted root volume. It signs the UKI, both installed loader copies,
+the encrypted root volume. It signs both UKIs, both installed loader copies,
 the optional systemd-boot update fallback when present, and a signed source for
 future `bootctl` updates. It registers those files with sbctl for package
 updates, and the mkinitcpio hook of sbctl signs every rebuilt UKI. The
 signature thus covers the initramfs and the kernel command line too. Pacman
-still copies the bare kernel to `/boot/vmlinuz-linux`, which stays unsigned on
-purpose: the firmware refuses to start it, so nobody can boot the signed kernel
-with another initramfs or command line. `sbctl verify` therefore lists it as
-not signed. After verifying each signed image with the new db certificate, the
-installer enrolls its keys with `sbctl enroll-keys -m` (includes Microsoft
+still copies the bare kernels to `/boot/vmlinuz-linux` and
+`/boot/vmlinuz-linux-lts`, which stay unsigned on purpose: the firmware
+refuses to start them, so nobody can boot a signed kernel with another
+initramfs or command line. `sbctl verify` therefore lists them as not signed.
+After verifying each signed image with the new db certificate, the installer
+enrolls its keys with `sbctl enroll-keys -m` (includes Microsoft
 certificates) and checks PK, KEK and db against the certificates in firmware.
 
 Press Enter at the usual power-off prompt. At the next power-on, remove the USB,
@@ -232,8 +236,9 @@ updates to installed AUR packages (not of new installs) and keeps build
 dependencies. These settings apply during installation and on later
 yay runs. For pacman, including calls from makepkg and yay, sudo waits for
 password input without a time limit. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
-with DKMS modules alongside libvirt and virt-manager. It also installs
-guestfs-tools, hashcat and MediathekView. Both gaming profiles install Gamescope,
+with DKMS modules alongside libvirt and virt-manager. It installs the headers
+of both kernels, so DKMS builds the NVIDIA and VirtualBox modules for each.
+It also installs guestfs-tools, hashcat and MediathekView. Both gaming profiles install Gamescope,
 MangoHud, GameMode and `ntsync-autoload`. The latter loads the kernel's
 `ntsync` module at boot for compatible Wine and Proton versions. The desktop
 requests the NVIDIA 32-bit driver and the notebook requests the Mesa/Radeon

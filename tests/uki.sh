@@ -19,21 +19,28 @@ configure_uki "$root" "$esp" "$cmdline"
 
 [[ $(<"$root/etc/kernel/cmdline") == "$cmdline" ]] || fail 'unexpected kernel command line file'
 [[ -d $esp/EFI/Linux ]] || fail 'missing UKI directory on the ESP'
+[[ ${UKI_KERNELS[*]} == 'linux linux-lts' ]] || fail "unexpected kernels: ${UKI_KERNELS[*]}"
+preset_files=("$root"/etc/mkinitcpio.d/*.preset)
+[[ ${#preset_files[@]} == 2 ]] || fail "unexpected preset files: ${preset_files[*]}"
 
-# Read the preset the way mkinitcpio and its pacman hook do: by sourcing it.
+# Read each preset the way mkinitcpio and its pacman hook do: by sourcing it.
 # The preset assigns ALL_kver and default_uki.
-# shellcheck disable=SC2154
-(
-  # shellcheck source=/dev/null
-  source "$root/etc/mkinitcpio.d/linux.preset"
-  [[ ${PRESETS[*]} == default ]] || fail "unexpected presets: ${PRESETS[*]}"
-  [[ $ALL_kver == /boot/vmlinuz-linux ]] || fail "unexpected kernel: $ALL_kver"
-  [[ $default_uki == /boot/$UKI_PATH ]] || fail "unexpected UKI path: $default_uki"
-  # A separate initramfs would sit next to the kernel without a signature.
-  [[ ! -v default_image && ! -v ALL_image ]] || fail 'the preset still builds a separate initramfs'
-)
+for kernel in linux linux-lts; do
+  # shellcheck disable=SC2154
+  (
+    # shellcheck source=/dev/null
+    source "$root/etc/mkinitcpio.d/$kernel.preset"
+    [[ ${PRESETS[*]} == default ]] || fail "$kernel: unexpected presets: ${PRESETS[*]}"
+    [[ $ALL_kver == "/boot/vmlinuz-$kernel" ]] || fail "$kernel: unexpected kernel: $ALL_kver"
+    [[ $default_uki == "/boot/EFI/Linux/arch-$kernel.efi" ]] ||
+      fail "$kernel: unexpected UKI path: $default_uki"
+    # A separate initramfs would sit next to the kernel without a signature.
+    [[ ! -v default_image && ! -v ALL_image ]] || fail "$kernel: the preset builds a separate initramfs"
+  )
+done
 
-# systemd-boot uses the UKI file name as the entry id of a type #2 entry.
+# systemd-boot uses the UKI file name as the entry id of a type #2 entry and
+# boots the regular kernel. linux-lts is only in the menu.
 expected="default  arch-linux.efi
 timeout  0
 console-mode max

@@ -107,7 +107,8 @@ exercise_configure() (
 )
 
 source_loader=/usr/lib/systemd/boot/efi/systemd-bootx64.efi
-expected=("$esp/$UKI_PATH" "$esp/EFI/systemd/systemd-bootx64.efi" "$esp/EFI/BOOT/BOOTX64.EFI")
+expected=("$esp/EFI/Linux/arch-linux.efi" "$esp/EFI/Linux/arch-linux-lts.efi"
+  "$esp/EFI/systemd/systemd-bootx64.efi" "$esp/EFI/BOOT/BOOTX64.EFI")
 for layout in primary fallback; do
   if [[ $layout == fallback ]]; then
     touch "$esp/EFI/systemd/systemd-boot-fallbackx64.efi"
