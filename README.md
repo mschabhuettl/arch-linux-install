@@ -214,7 +214,8 @@ Both install the KDE network applications individually to omit KDE Connect.
 Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
 fastfetch and dialog. They bootstrap yay as the new user and install the
 Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
-for Powerlevel10k, Arduino IDE, cc65-git, code-features, code-marketplace,
+for Powerlevel10k, Powerlevel10k itself (`zsh-theme-powerlevel10k-git`),
+Arduino IDE, cc65-git, code-features, code-marketplace,
 the prebuilt OrcaSlicer AppImage (`orca-slicer-bin`) and Ventoy. If yay or
 an AUR package fails to build, the installation continues with the boot
 setup and finally lists the missing packages with the commands to install
@@ -256,13 +257,16 @@ and the `git` plugin. Existing checkouts get the same template if their
 from the Arch repositories on every host, an installation that both projects
 document and that pacman updates. For each, the setup writes a one-line
 plugin under `~/.oh-my-zsh/custom/plugins`, so `plugins=(...)` loads the
-packaged version by its usual name. Powerlevel10k is cloned into
-`~/.oh-my-zsh/custom/themes` as its README describes for Oh My Zsh. Neither
-Powerlevel10k nor Oh My Zsh has a package in the Arch repositories. The
-Powerlevel10k README names the AUR package `zsh-theme-powerlevel10k-git` as
-its official package. If the zsh setup
-fails, for example without network, the installation continues and says
-how to run it again.
+packaged version by its usual name. Powerlevel10k has no package in the Arch
+repositories. It comes from the AUR package `zsh-theme-powerlevel10k-git`,
+which its README names as official and its author maintains. The link
+`~/.oh-my-zsh/custom/themes/powerlevel10k` points to the package, so
+`ZSH_THEME="powerlevel10k/powerlevel10k"` loads it. Update it with
+`yay -S zsh-theme-powerlevel10k-git`, as its README describes. Oh My Zsh has
+no package in the Arch repositories either, and its project documents only
+the installer and a manual clone. It therefore stays in `~/.oh-my-zsh` and
+updates with `omz update`. If the zsh setup fails, for example without
+network, the installation continues and says how to run it again.
 Konsole opens `Profile 1` by default with `/bin/zsh` and the installed
 MesloLGS NF font at 16 pt.
 To use your existing Powerlevel10k prompt, restore your own `~/.zshrc`

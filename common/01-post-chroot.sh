@@ -375,7 +375,8 @@ aur_missing=()
 if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   aur_pkgs=(
     brother-mfc-j5910dw plymouth-theme-arch-os ttf-meslo-nerd-font-powerlevel10k
-    arduino-ide-bin cc65-git code-features code-marketplace orca-slicer-bin ventoy-bin
+    zsh-theme-powerlevel10k-git arduino-ide-bin cc65-git code-features code-marketplace
+    orca-slicer-bin ventoy-bin
   )
   if [[ "$HOST" == pc ]]; then
     aur_pkgs+=(virtio-win)

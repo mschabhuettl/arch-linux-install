@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Run as the new desktop user. Keep normal tracking branches for omz update.
 #
-# Oh My Zsh and Powerlevel10k follow the install instructions of their
-# projects for Oh My Zsh. zsh-autosuggestions and zsh-syntax-highlighting
-# come from the Arch packages, which both projects list as a supported way
-# and which pacman keeps up to date. A one-line wrapper per plugin lets
-# Oh My Zsh load them by name from plugins=(...).
+# Each part uses the official way of its project. Oh My Zsh has no package
+# and documents its installer. zsh-autosuggestions and zsh-syntax-highlighting
+# come from the Arch repositories, which both projects list. Powerlevel10k
+# comes from the AUR package zsh-theme-powerlevel10k-git, which its README
+# names as official; the installer builds it in the AUR stage. One-line
+# wrappers and a link let Oh My Zsh load them from plugins=(...) and
+# ZSH_THEME="powerlevel10k/powerlevel10k".
 set -euo pipefail
 cd "$HOME"
 if [[ ! -f .oh-my-zsh/oh-my-zsh.sh || ! -e .oh-my-zsh/.git ]]; then
@@ -27,6 +29,11 @@ for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
     printf 'source %s\n' "$script" > "$dir/$plugin.plugin.zsh"
   fi
 done
-if [[ ! -d $custom/themes/powerlevel10k/.git ]]; then
-  git clone --depth=1 https://github.com/romkatv/powerlevel10k.git "$custom/themes/powerlevel10k"
+
+# The AUR stage runs after this script. The link works once the package is
+# installed, so a failed AUR build only needs the package installed later.
+theme=$custom/themes/powerlevel10k
+if [[ ! -e $theme && ! -L $theme ]]; then
+  mkdir -p "$custom/themes"
+  ln -s /usr/share/zsh-theme-powerlevel10k "$theme"
 fi
