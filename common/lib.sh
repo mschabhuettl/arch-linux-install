@@ -67,8 +67,7 @@ require_vars() {
 add_cache_server() {
   local conf=$1 mode=${2:-static} tmp
   tmp=$(mktemp "${conf}.XXXXXX")
-  awk -v shared="$CACHE_SERVER" -v preferred="${PREFERRED_CACHE_SERVER:-}" \
-      -v pc="$PC_CACHE_SERVER" -v mode="$mode" '
+  awk -v shared="$CACHE_SERVER" -v pc="$PC_CACHE_SERVER" -v mode="$mode" '
     BEGIN {
       old_include = "/etc/pacman.d/home-wifi-cache/*/cache.conf"
       home_include = "/etc/pacman.d/home-network-cache/*/cache.conf"
@@ -80,13 +79,10 @@ add_cache_server() {
     }
     /^[[:blank:]]*\[/ {
       managed = /^[[:blank:]]*\[(core|extra)\][[:blank:]]*$/ ||
-                ((preferred != "" || mode != "static") && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
+                (mode != "static" && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
       print
       if (managed && mode == "home-network") print "Include = " home_include
-      if (managed && (mode == "static" || mode == "install")) {
-        if (mode == "static" && preferred != "" && preferred != shared) print "CacheServer = " preferred
-        print "CacheServer = " shared
-      }
+      if (managed && (mode == "static" || mode == "install")) print "CacheServer = " shared
       next
     }
     managed && /^[[:blank:]]*Include[[:blank:]]*=/ {
@@ -95,7 +91,7 @@ add_cache_server() {
     }
     managed && /^[[:blank:]]*CacheServer[[:blank:]]*=/ {
       url = value($0)
-      if (url == shared || url == preferred || (mode != "static" && url == pc)) next
+      if (url == shared || (mode != "static" && url == pc)) next
     }
     { print }
   ' "$conf" > "$tmp"
