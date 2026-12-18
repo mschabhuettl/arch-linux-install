@@ -422,7 +422,7 @@ in the VM tree. Check the result after boot with `virsh pool-list --all --detail
 The scripts in `tests/` check the boot, Secure Boot, firmware entry and NAS
 identity helpers without touching the machine. Run them with
 `for test in tests/*.sh; do bash "$test"; done`. They need openssh, jq,
-openssl and python-paramiko. Tests for key types that the local OpenSSH
+openssl, diffutils and python-paramiko. Tests for key types that the local OpenSSH
 cannot create are skipped. GitHub Actions runs shellcheck and these tests in
 an Arch Linux container on every push to main and every pull request.
 
