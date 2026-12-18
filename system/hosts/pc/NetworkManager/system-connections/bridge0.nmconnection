@@ -12,5 +12,5 @@ method=auto
 dhcp-client-id=mac
 
 [ipv6]
-method=auto
+method=disabled
 addr-gen-mode=3

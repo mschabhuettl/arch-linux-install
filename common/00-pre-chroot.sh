@@ -164,6 +164,7 @@ read_erase_plan() {
   geometry=$(nvme "${nvme_id_ns[@]}" "$disk" -o json |
     jq -er '[.flbas, .dps] | select(all(.[]; type == "number" and . == floor and . >= 0 and . <= 255)) | @tsv') ||
     die "Cannot read the current namespace format for $disk."
+  # shellcheck disable=SC2034 # result is a nameref to the caller's variable.
   printf -v result '%s\t%s' "$ctrl" "$geometry"
 }
 
@@ -340,6 +341,14 @@ run pacman -Syy
 verbose "Installing the base system with pacstrap..."
 run pacstrap -K /mnt "${PACSTRAP_PKGS[@]}" "${UCODE}-ucode"
 
+# The header backup protects against a damaged header only once it is copied
+# off this disk. The end of the installation reminds you of that.
+system_luks_uuid=$(cryptsetup luksUUID "${TARGET_DISK}p3")
+[[ -n "$system_luks_uuid" ]] || die "Could not read the system LUKS UUID."
+run install -d -m 0700 /mnt/root/luks-backups
+(umask 077; run cryptsetup luksHeaderBackup "${TARGET_DISK}p3" \
+  --header-backup-file "/mnt/root/luks-backups/cryptlvm-$system_luks_uuid.img")
+
 if [[ "$HOST" == pc ]]; then
   create_games_drive "$GAMES_DISK" "$TARGET_DISK" "${seq[$GAMES_DISK]}"
 fi
@@ -432,13 +441,18 @@ EOF
 verbose "Staged 01-post-chroot.sh, lib.sh, env files and state.env."
 
 # --- hand over to the chroot -------------------------------------------------
-read -r -p "Run 01-post-chroot.sh inside arch-chroot now? [Y/n] " chroot_confirm
-if [[ "$chroot_confirm" == [nN] ]]; then
-  verbose "Manual mode. To continue:"
-  verbose "  arch-chroot -S /mnt /root/install/01-post-chroot.sh"
-  verbose "After the chroot succeeds, run: rm -rf /mnt/root/install && umount -R /mnt && poweroff"
-  exit 0
-fi
+while true; do
+  read -r -p "Run 01-post-chroot.sh inside arch-chroot now? [Y/n] " chroot_confirm
+  case "${chroot_confirm,,}" in
+    ''|y|yes) break ;;
+    n|no)
+      verbose "Manual mode. To continue:"
+      verbose "  arch-chroot -S /mnt /root/install/01-post-chroot.sh"
+      verbose "After the chroot succeeds, run: rm -rf /mnt/root/install && umount -R /mnt && poweroff"
+      exit 0 ;;
+    *) error_message "Answer y or n." ;;
+  esac
+done
 
 verbose "Entering chroot to run 01-post-chroot.sh..."
 if arch-chroot -S /mnt /root/install/01-post-chroot.sh; then

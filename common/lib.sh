@@ -58,8 +58,7 @@ require_vars() {
 add_cache_server() {
   local conf=$1 mode=${2:-static} tmp
   tmp=$(mktemp "${conf}.XXXXXX")
-  awk -v shared="$CACHE_SERVER" -v preferred="${PREFERRED_CACHE_SERVER:-}" \
-      -v pc="$PC_CACHE_SERVER" -v mode="$mode" '
+  awk -v shared="$CACHE_SERVER" -v pc="$PC_CACHE_SERVER" -v mode="$mode" '
     BEGIN {
       old_include = "/etc/pacman.d/home-wifi-cache/*/cache.conf"
       home_include = "/etc/pacman.d/home-network-cache/*/cache.conf"
@@ -71,13 +70,10 @@ add_cache_server() {
     }
     /^[[:blank:]]*\[/ {
       managed = /^[[:blank:]]*\[(core|extra)\][[:blank:]]*$/ ||
-                ((preferred != "" || mode != "static") && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
+                (mode != "static" && /^[[:blank:]]*\[multilib\][[:blank:]]*$/)
       print
       if (managed && mode == "home-network") print "Include = " home_include
-      if (managed && (mode == "static" || mode == "install")) {
-        if (mode == "static" && preferred != "" && preferred != shared) print "CacheServer = " preferred
-        print "CacheServer = " shared
-      }
+      if (managed && (mode == "static" || mode == "install")) print "CacheServer = " shared
       next
     }
     managed && /^[[:blank:]]*Include[[:blank:]]*=/ {
@@ -86,7 +82,7 @@ add_cache_server() {
     }
     managed && /^[[:blank:]]*CacheServer[[:blank:]]*=/ {
       url = value($0)
-      if (url == shared || url == preferred || (mode != "static" && url == pc)) next
+      if (url == shared || (mode != "static" && url == pc)) next
     }
     { print }
   ' "$conf" > "$tmp"
@@ -113,6 +109,42 @@ check_confirmed_disk() {
   check_install_disk "$disk"
   [[ "$(cat "/sys/class/block/${disk##*/}/diskseq")" == "$expected_seq" ]] ||
     die "The disk at $disk changed after confirmation."
+}
+
+# Kernel packages with a unified kernel image (UKI) on the ESP. Each image
+# holds its kernel, initramfs, microcode and command line under one
+# signature. systemd-boot starts the first and offers linux-lts as fallback.
+UKI_KERNELS=(linux linux-lts)
+
+# Print the UKI path of a kernel package, relative to the ESP mount point.
+uki_path() {
+  printf 'EFI/Linux/arch-%s.efi\n' "$1"
+}
+
+# Write the kernel command line, the mkinitcpio presets and the boot loader
+# configuration for the unified kernel images.
+configure_uki() {
+  local root=$1 esp=$2 cmdline=$3 kernel first
+  install -d -m 755 "$root/etc/kernel" "$root/etc/mkinitcpio.d" "$esp/EFI/Linux" "$esp/loader"
+  # mkinitcpio would otherwise embed /proc/cmdline, here that of the live ISO.
+  printf '%s\n' "$cmdline" > "$root/etc/kernel/cmdline"
+  for kernel in "${UKI_KERNELS[@]}"; do
+    cat > "$root/etc/mkinitcpio.d/$kernel.preset" <<EOF
+# mkinitcpio preset for the '$kernel' package, written by the installer.
+# The UKI embeds the command line from /etc/kernel/cmdline. pacman still
+# copies the bare kernel to ALL_kver, but only the UKI gets signed.
+ALL_kver="/boot/vmlinuz-$kernel"
+PRESETS=('default')
+default_uki="/boot/$(uki_path "$kernel")"
+EOF
+  done
+  first=$(uki_path "${UKI_KERNELS[0]}")
+  cat > "$esp/loader/loader.conf" <<EOF
+default  ${first##*/}
+timeout  0
+console-mode max
+editor   no
+EOF
 }
 
 firmware_has_loader() {
@@ -152,7 +184,7 @@ replace_firmware_boot_entries() (
   local boot_glob="Boot$hex$hex$hex$hex-$guid"
   [[ "$(findmnt -nro FSTYPE --target "$efivars")" == efivarfs && -r "$efivars" && -w "$efivars" ]] ||
     die "Writable UEFI firmware variables are required."
-  cd -- "$efivars"
+  cd -- "$efivars" || die "Cannot enter $efivars."
   LC_ALL=C efibootmgr -v || die "Cannot read UEFI boot entries."
   verbose "Replacing all firmware boot entries with the new Arch loader."
   if [[ -e BootNext-$guid ]]; then

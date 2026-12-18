@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
-# Run as the new desktop user. Keep normal tracking branches for omz update.
+# Run as the new desktop user of the mss profile (pc and nb). Keep normal
+# tracking branches for omz update.
+#
+# Each part uses the official way of its project. Oh My Zsh has no package
+# and documents its installer. zsh-autosuggestions and zsh-syntax-highlighting
+# come from the Arch repositories, which both projects list. Powerlevel10k
+# comes from the AUR package zsh-theme-powerlevel10k-git, which its README
+# names as official; the installer builds it in the AUR stage. One-line
+# wrappers and a link let Oh My Zsh load them from plugins=(...) and
+# ZSH_THEME="powerlevel10k/powerlevel10k".
 set -euo pipefail
 cd "$HOME"
-checkout() {
-  local repo=$1 dest=$2
-  if [[ ! -d "$dest/.git" ]]; then
-    git clone --depth=1 "https://github.com/$repo.git" "$dest"
-  fi
-}
+result=0
+fresh=true
+if [[ -e .zshrc || -L .zshrc ]]; then
+  fresh=false
+fi
 if [[ ! -f .oh-my-zsh/oh-my-zsh.sh || ! -e .oh-my-zsh/.git ]]; then
   installer=$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)
   ZDOTDIR="$HOME" ZSH="$HOME/.oh-my-zsh" sh -c "$installer" "" --unattended --keep-zshrc
@@ -16,7 +24,74 @@ elif [[ ! -e .zshrc && ! -L .zshrc ]]; then
   cp .oh-my-zsh/templates/zshrc.zsh-template .zshrc
 fi
 
+# The plugins of the personal profiles replace plugins=(git) of an unchanged
+# template. A .zshrc of your own stays as it is, and so does the theme.
+# zsh-syntax-highlighting must come last, except for history-substring-search,
+# whose README asks to load it after zsh-syntax-highlighting. Oh My Zsh ships
+# both history plugins.
+plugin_list='plugins=(
+  archlinux
+  colored-man-pages
+  command-not-found
+  common-aliases
+  copypath
+  copyfile
+  cp
+  dircycle
+  dirhistory
+  dirpersist
+  emoji
+  emoji-clock
+  git
+  gitfast
+  history
+  man
+  nmap
+  rand-quote
+  rsync
+  sudo
+  tmux
+  web-search
+  z
+  zsh-autosuggestions
+  zsh-syntax-highlighting
+  history-substring-search
+)'
+if [[ -f .zshrc && ! -L .zshrc ]] && grep -qx 'plugins=(git)' .zshrc; then
+  tmp=$(mktemp .zshrc.XXXXXX)
+  trap 'rm -f -- "$tmp"' EXIT
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line == 'plugins=(git)' ]]; then
+      printf '%s\n' "$plugin_list"
+    else
+      printf '%s\n' "$line"
+    fi
+  done < .zshrc > "$tmp"
+  chmod --reference=.zshrc "$tmp"
+  mv -f -- "$tmp" .zshrc
+elif "$fresh"; then
+  # Finish the other steps, then fail, which stops the installer.
+  echo 'The new ~/.zshrc has no plugins=(git) line. Set the plugin list there yourself.' >&2
+  result=1
+fi
+
 custom=.oh-my-zsh/custom
-checkout zsh-users/zsh-autosuggestions "$custom/plugins/zsh-autosuggestions"
-checkout zsh-users/zsh-syntax-highlighting "$custom/plugins/zsh-syntax-highlighting"
-checkout romkatv/powerlevel10k "$custom/themes/powerlevel10k"
+for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+  script=/usr/share/zsh/plugins/$plugin/$plugin.zsh
+  dir=$custom/plugins/$plugin
+  # Leave an existing checkout of the plugin from an earlier setup in place.
+  if [[ ! -e $dir ]]; then
+    [[ -r $script ]] || { echo "Missing $script. Install the $plugin package." >&2; exit 1; }
+    mkdir -p "$dir"
+    printf 'source %s\n' "$script" > "$dir/$plugin.plugin.zsh"
+  fi
+done
+
+# The AUR stage runs after this script. The link works once the package is
+# installed, so a failed AUR build only needs the package installed later.
+theme=$custom/themes/powerlevel10k
+if [[ ! -e $theme && ! -L $theme ]]; then
+  mkdir -p "$custom/themes"
+  ln -s /usr/share/zsh-theme-powerlevel10k "$theme"
+fi
+exit "$result"

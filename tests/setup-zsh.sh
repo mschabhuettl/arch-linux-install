@@ -1,0 +1,92 @@
+#!/bin/bash
+set -euo pipefail
+# Run setup-zsh.sh offline on prepared homes, read from stdin as the installer
+# does, and check the plugin list it writes into ~/.zshrc.
+
+script="$(cd "$(dirname "$0")/../common" && pwd)/setup-zsh.sh"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+fail() {
+  printf 'FAIL: %s\n' "$1" >&2
+  exit 1
+}
+
+# new_home NAME prepares a home with a framework checkout, which skips the
+# installer, and existing plugin directories, which skip the package check.
+new_home() {
+  home="$work/$1"
+  template="$home/.oh-my-zsh/templates/zshrc.zsh-template"
+  mkdir -p "$home/.oh-my-zsh/.git" "${template%/*}" \
+    "$home/.oh-my-zsh/custom/plugins/zsh-autosuggestions" \
+    "$home/.oh-my-zsh/custom/plugins/zsh-syntax-highlighting"
+  : > "$home/.oh-my-zsh/oh-my-zsh.sh"
+  cat > "$template" <<'EOF'
+export ZSH="$HOME/.oh-my-zsh"
+ZSH_THEME="robbyrussell"
+# Which plugins would you like to load?
+plugins=(git)
+
+source $ZSH/oh-my-zsh.sh
+EOF
+}
+
+# run_setup [STATUS] runs the setup and expects STATUS, 0 by default.
+run_setup() {
+  local expected=${1:-0} status=0
+  HOME="$home" bash -s < "$script" 2> "$work/err" || status=$?
+  [[ $status == "$expected" ]] || fail "setup exited with $status instead of $expected: $(<"$work/err")"
+  # The theme link comes last, so the whole script ran from stdin.
+  [[ $(readlink "$home/.oh-my-zsh/custom/themes/powerlevel10k") == /usr/share/zsh-theme-powerlevel10k ]] ||
+    fail 'missing Powerlevel10k link'
+}
+
+# A new account gets the template with the plugin list instead of plugins=(git).
+new_home fresh
+run_setup
+zshrc="$home/.zshrc"
+[[ ! -s $work/err ]] || fail "unexpected warning: $(<"$work/err")"
+diff -u <(grep -vx 'plugins=(git)' "$template") <(sed '/^plugins=($/,/^)$/d' "$zshrc") ||
+  fail 'the rest of the template changed'
+# zsh parses the list, including its comments, as oh-my-zsh.sh would.
+block=$(sed -n '/^plugins=($/,/^)$/p' "$zshrc")
+# shellcheck disable=SC2016 # zsh expands $plugins
+mapfile -t plugins < <(zsh -fc "$block"$'\n''print -rl -- $plugins')
+[[ " ${plugins[*]} " == *' nmap '* ]] || fail 'nmap is missing from the plugins'
+[[ " ${plugins[*]} " == *' history '* ]] || fail 'history is missing from the plugins'
+[[ ${plugins[*]: -3} == 'zsh-autosuggestions zsh-syntax-highlighting history-substring-search' ]] ||
+  fail "unexpected plugin order at the end: ${plugins[*]: -3}"
+[[ $(printf '%s\n' "${plugins[@]}" | sort | uniq -d) == '' ]] || fail 'duplicate plugins'
+cp "$zshrc" "$work/once"
+run_setup
+cmp -s "$zshrc" "$work/once" || fail 'a second run changed ~/.zshrc'
+
+# An unchanged template from an earlier setup gets the list and keeps its mode.
+new_home earlier
+cp "$template" "$home/.zshrc"
+chmod 640 "$home/.zshrc"
+run_setup
+cmp -s "$home/.zshrc" "$work/once" || fail 'the earlier template got a different list'
+[[ $(stat -c %a "$home/.zshrc") == 640 ]] || fail 'the mode of ~/.zshrc changed'
+
+# A .zshrc of your own and a linked one stay as they are.
+new_home own
+printf 'ZSH_THEME="powerlevel10k/powerlevel10k"\nplugins=(git docker)\n' > "$home/.zshrc"
+cp "$home/.zshrc" "$work/own.zshrc"
+run_setup
+cmp -s "$home/.zshrc" "$work/own.zshrc" || fail 'a .zshrc of your own changed'
+new_home linked
+cp "$template" "$work/dotfile"
+ln -s "$work/dotfile" "$home/.zshrc"
+run_setup
+if [[ ! -L $home/.zshrc ]] || ! cmp -s "$work/dotfile" "$template"; then
+  fail 'a linked .zshrc changed'
+fi
+
+# A changed upstream template is reported, not guessed at, after the other
+# steps are done.
+new_home changed
+sed -i 's/^plugins=(git)$/plugins=(git z)/' "$template"
+run_setup 1
+grep -Fq 'has no plugins=(git) line' "$work/err" || fail 'no warning for a changed template'
+cmp -s "$home/.zshrc" "$template" || fail 'a changed template was modified'

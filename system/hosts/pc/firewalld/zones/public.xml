@@ -2,7 +2,6 @@
 <zone>
   <short>Public</short>
   <interface name="enp5s0"/>
-  <service name="dhcpv6-client"/>
   <service name="ssh"/>
   <forward/>
 </zone>

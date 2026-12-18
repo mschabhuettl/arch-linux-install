@@ -129,21 +129,15 @@ if [[ -n "$CMDLINE_EXTRA" ]]; then
   CMDLINE+=" $CMDLINE_EXTRA"
 fi
 
-cat > /boot/loader/loader.conf <<EOF
-default  arch.conf
-timeout  0
-console-mode max
-editor   no
-EOF
+# Write the UKI presets before the package transaction, whose hooks already
+# run mkinitcpio. Without /etc/kernel/cmdline it would embed the ISO's.
+configure_uki / /boot "$CMDLINE"
+ukis=()
+for kernel in "${UKI_KERNELS[@]}"; do
+  ukis+=("/boot/$(uki_path "$kernel")")
+done
 
-cat > /boot/loader/entries/arch.conf <<EOF
-title   Arch Linux
-linux   /vmlinuz-linux
-initrd  /initramfs-linux.img
-options $CMDLINE
-EOF
-
-verbose "Bootloader files and Arch boot entry prepared."
+verbose "Boot loader configuration and unified kernel image presets prepared."
 
 # --- package installation (single interactive transaction) -------------------
 verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
@@ -195,27 +189,44 @@ HOOKS=(${hooks[*]})
 MODULES=(${modules[*]})
 EOF
 
-verbose "Generating the bootable initramfs before user and AUR setup."
+verbose "Generating the bootable unified kernel images before user and AUR setup."
 run mkinitcpio -P
-[[ -s /boot/vmlinuz-linux && -s /boot/initramfs-linux.img ]] ||
-  die "Missing kernel or initramfs on the ESP after mkinitcpio."
-if [[ -s /boot/initramfs-linux-fallback.img ]]; then
-  cat > /boot/loader/entries/arch-fallback.conf <<EOF
-title   Arch Linux (fallback initramfs)
-linux   /vmlinuz-linux
-initrd  /initramfs-linux-fallback.img
-options $CMDLINE
-EOF
+for uki in "${ukis[@]}"; do
+  [[ -s "$uki" ]] || die "Missing unified kernel image $uki after mkinitcpio."
+done
+# pacstrap built a separate initramfs before the UKI presets existed.
+for kernel in "${UKI_KERNELS[@]}"; do
+  run rm -f -- "/boot/initramfs-$kernel.img" "/boot/initramfs-$kernel-fallback.img"
+done
+# pacman only prints errors of its hooks. Missing NVIDIA modules already stop
+# mkinitcpio above, but others such as VirtualBox's would go unnoticed. Check
+# each DKMS module for each kernel with headers.
+if command -v dkms > /dev/null; then
+  mapfile -t dkms_modules < <(dkms status | awk -F'[,:]' 'NF { print $1 }' | sort -u)
+  for build in /usr/lib/modules/*/build; do
+    [[ -e "$build" ]] || continue
+    kver=${build%/build}
+    kver=${kver##*/}
+    for module in "${dkms_modules[@]}"; do
+      dkms_state=$(dkms status "$module" -k "$kver" 2>&1) || true
+      if [[ "$dkms_state" != *': installed'* ]]; then
+        die "DKMS did not install $module for kernel $kver. Check it with: dkms status"
+      fi
+    done
+  done
 fi
 
 # --- services ----------------------------------------------------------------
 verbose "Configuring services."
 run systemctl enable sshd.service NetworkManager.service fstrim.timer \
-  avahi-daemon.service cups.service bluetooth.service firewalld.service \
-  plasmalogin.service
+  paccache.timer avahi-daemon.service cups.service bluetooth.service \
+  firewalld.service plasmalogin.service
 
-# reflector: run once at boot and refresh daily via the timer.
-run sed -i 's/^#\s*--country/--country/' /etc/xdg/reflector/reflector.conf
+# reflector: run once at boot and refresh daily via the timer, with the same
+# countries as during installation.
+reflector_conf=/etc/xdg/reflector/reflector.conf
+run sed -i '/^[[:space:]]*--country[[:space:]]/d' "$reflector_conf"
+printf -- '--country %s\n' "$REFLECTOR_COUNTRIES" >> "$reflector_conf"
 run install -d -m 755 /etc/systemd/system/reflector.timer.d
 cat > /etc/systemd/system/reflector.timer.d/override.conf <<'EOF'
 [Timer]
@@ -223,6 +234,13 @@ OnCalendar=
 OnCalendar=daily
 EOF
 run systemctl enable reflector.service reflector.timer
+
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  # The command-not-found plugin of Oh My Zsh looks up missing commands with
+  # pkgfile. Fill its database now, the timer refreshes it daily.
+  run systemctl enable pkgfile-update.timer
+  run pkgfile --update
+fi
 
 # mDNS via avahi/nss-mdns instead of systemd-resolved.
 run sed -i '/^hosts:/ s/resolve/mdns_minimal [NOTFOUND=return] resolve/' /etc/nsswitch.conf
@@ -314,18 +332,16 @@ XDG_DATA_HOME    DEFAULT=@{HOME}/.local/share
 XDG_STATE_HOME   DEFAULT=@{HOME}/.local/state
 EOF
 
-if [[ "$HOST" == pc || "$HOST" == nb ]]; then
-  verbose "Setting the graphics environment for desktop logins."
+# Firefox 121+ and Thunderbird 128+ use Wayland by default in a Wayland
+# session, so they need no MOZ_ENABLE_WAYLAND.
+if [[ "$GPU" == nvidia ]]; then
+  verbose "Selecting the NVIDIA GLX library for desktop logins."
   touch /etc/environment
   env_tmp=$(mktemp /etc/.environment.XXXXXX)
-  awk -v gpu="$GPU" '
-    /^[[:blank:]]*(export[[:blank:]]+)?MOZ_ENABLE_WAYLAND[[:blank:]]*=/ { next }
-    gpu == "nvidia" && /^[[:blank:]]*(export[[:blank:]]+)?__GLX_VENDOR_LIBRARY_NAME[[:blank:]]*=/ { next }
+  awk '
+    /^[[:blank:]]*(export[[:blank:]]+)?__GLX_VENDOR_LIBRARY_NAME[[:blank:]]*=/ { next }
     { print }
-    END {
-      print "MOZ_ENABLE_WAYLAND=1"
-      if (gpu == "nvidia") print "__GLX_VENDOR_LIBRARY_NAME=nvidia"
-    }
+    END { print "__GLX_VENDOR_LIBRARY_NAME=nvidia" }
   ' /etc/environment > "$env_tmp"
   chmod --reference=/etc/environment "$env_tmp"
   mv -f "$env_tmp" /etc/environment
@@ -394,7 +410,8 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   fi
   aur_pkgs=(
     brother-mfc-j5910dw plymouth-theme-arch-os ttf-meslo-nerd-font-powerlevel10k
-    arduino-ide-bin cc65-git code-features code-marketplace orca-slicer-bin ventoy-bin
+    zsh-theme-powerlevel10k-git arduino-ide-bin cc65-git code-features code-marketplace
+    orca-slicer-bin ventoy-bin
   )
   if [[ "$HOST" == pc ]]; then
     aur_pkgs+=(virtio-win)
@@ -403,6 +420,9 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   run setpriv --reuid "$USERNAME" --regid users --init-groups \
     env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" USER="$USERNAME" LOGNAME="$USERNAME" \
     yay -S --needed "${aur_pkgs[@]}"
+  for pkg in "${aur_pkgs[@]}"; do
+    pacman -Q "$pkg" >/dev/null 2>&1 || die "The AUR package $pkg is not installed."
+  done
 
   verbose "Configuring the Arch OS boot splash."
   [[ -s /usr/share/plymouth/themes/arch-os/arch-os.plymouth ]] || die "Missing arch-os Plymouth theme."
@@ -412,9 +432,11 @@ Theme=arch-os
 DeviceScale=1
 EOF
   run mkinitcpio -P
-  if ! lsinitcpio /boot/initramfs-linux.img | grep -E '^(\./|/)?usr/share/plymouth/themes/arch-os/arch-os\.plymouth$' > /dev/null; then
-    die "The normal initramfs does not contain the Arch OS Plymouth theme."
-  fi
+  for uki in "${ukis[@]}"; do
+    if ! lsinitcpio "$uki" | grep -E '^(\./|/)?usr/share/plymouth/themes/arch-os/arch-os\.plymouth$' > /dev/null; then
+      die "The unified kernel image $uki does not contain the Arch OS Plymouth theme."
+    fi
+  done
 
   # Package installation is complete. Set up cache selection for the first boot.
   run env SYSTEMD_OFFLINE=1 bash "$SCRIPT_DIR/setup-home-cache.sh" "$HOST"
@@ -426,7 +448,7 @@ esp_device=$(lsblk -dnro MAJ:MIN "$esp")
   die "The selected system disk's ESP is not mounted at /boot."
 esp_uuid=$(blkid -s PARTUUID -o value "$esp")
 [[ -n "$esp_uuid" ]] || die "Cannot identify the selected EFI System Partition."
-for file in /boot/{EFI/systemd/systemd-bootx64.efi,EFI/BOOT/BOOTX64.EFI,loader/entries/arch.conf,vmlinuz-linux,initramfs-linux.img}; do
+for file in /boot/EFI/systemd/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI /boot/loader/loader.conf "${ukis[@]}"; do
   [[ -s "$file" ]] || die "Missing or empty boot file: $file"
 done
 replace_firmware_boot_entries "$esp_uuid" /sys/firmware/efi/efivars
@@ -439,3 +461,5 @@ fi
 
 verbose "Post-chroot setup complete."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."
+verbose "Copy the LUKS header backups in /root/luks-backups/ to encrypted storage off this machine."
+verbose "A header backup unlocks the disk with the passphrase it was made with. Replace it after changing that passphrase."

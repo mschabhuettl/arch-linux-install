@@ -13,13 +13,25 @@ Prepare the firmware as described under [Secure Boot](#secure-boot) before start
 ## Layout
 
 ```
-common/00-pre-chroot.sh    live ISO part: erase, partition, LUKS+LVM, pacstrap
-common/01-post-chroot.sh   chroot part: system config, packages, services, user
-common/lib.sh              shared helpers (logging, run, cache server, checks)
-common/defaults.env        shared constants and package sets
-hosts/pc.env               PC-Matthias (desktop, NVIDIA, 10GbE)
-hosts/nb.env               NB-Matthias (laptop, AMD iGPU)
-hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
+common/00-pre-chroot.sh            live ISO part: erase, partition, LUKS+LVM, pacstrap
+common/01-post-chroot.sh           chroot part: system config, packages, services, user
+common/lib.sh                      shared helpers (logging, run, cache server, UKI, boot entries)
+common/defaults.env                shared constants and package sets
+common/secure-boot.sh              Secure Boot check, signing and key enrollment (pc, nb)
+common/games-drive.sh              encrypted games disk of the desktop
+common/setup-zsh.sh                Oh My Zsh, zsh plugins and Powerlevel10k for mss
+common/setup-home-cache.sh         sets up the Pacoloco cache selection (pc, nb)
+common/pacman-home-cache           NetworkManager dispatcher and NAS enrollment command
+common/pacman-home-cache-monitor   route monitor of the desktop, with its .service unit
+common/verify-nas-host-key         NAS host key check without an SSH login
+hosts/pc.env                       PC-Matthias (desktop, NVIDIA, 10GbE)
+hosts/nb.env                       NB-Matthias (laptop, AMD iGPU)
+hosts/nb-nee.env                   NB-Nicola (laptop, Intel iGPU)
+system/                            files installed under /etc, per user and per host
+home/                              files copied into the new user's home, shared and per user
+nas/                               identity container of the NAS (TrueNAS custom app)
+tests/                             shell tests, also run by CI
+.github/workflows/checks.yml       CI: shellcheck and tests in an Arch Linux container
 ```
 
 ## What the scripts do
@@ -47,26 +59,44 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   system passphrase once to set it and a second time to unlock the new volume.
 - CacheServer entries and reflector mirrorlist for the live system, then
   `pacstrap` and an fstab with `noatime`.
+- A LUKS header backup of the system disk in
+  `/root/luks-backups/cryptlvm-<UUID>.img`, readable by root only. If the
+  header gets damaged, the data is lost without such a backup. The copy on
+  the disk itself does not help then, so copy it to encrypted storage, such as
+  a USB stick or the NAS, after the installation. A header backup unlocks the disk
+  with the passphrase it was made with. After changing that passphrase, create
+  a new one with `sudo cryptsetup luksHeaderBackup` and delete the old copies.
 - Stages `01-post-chroot.sh` plus its env files into `/mnt/root/install` and
   offers to run it inside `arch-chroot -S` automatically.
 
 `01-post-chroot.sh` (runs inside the chroot):
 
 - Timezone, locales, keymap, hostname, hosts file, root password.
-- systemd-boot with hibernation support (`resume=`) and boot entries built
-  from the host config. The default entry starts immediately (`timeout 0`).
-  Hold Space at startup to open the boot menu. The mkinitcpio `microcode`
-  hook includes CPU microcode in the initramfs. After the rest of the chroot
-  setup succeeds, the installer checks the normal and fallback EFI loaders,
-  the kernel, the final initramfs and the Arch boot entry on the selected ESP.
+- systemd-boot with hibernation support (`resume=`) and two unified kernel
+  images (UKIs) on the ESP: `EFI/Linux/arch-linux.efi` for the `linux`
+  kernel and `EFI/Linux/arch-linux-lts.efi` for `linux-lts` as a fallback.
+  mkinitcpio builds each from its kernel, the initramfs with CPU microcode
+  (`microcode` hook) and the kernel command line in `/etc/kernel/cmdline`,
+  which the host config determines. systemd-boot finds both UKIs without
+  entry files and starts `arch-linux.efi` immediately (`timeout 0`). Hold
+  Space at startup to open the boot menu, for example to start the LTS
+  kernel when a new `linux` release does not boot. The installer writes its
+  own `/etc/mkinitcpio.d/linux.preset` and `linux-lts.preset`, which kernel
+  updates keep, and removes the separate initramfs that pacstrap created.
+  Like Arch's default presets, they build no fallback image. To add one to
+  `linux.preset`, put `'fallback'` into `PRESETS` and set
+  `fallback_uki="/boot/EFI/Linux/arch-linux-fallback.efi"` and
+  `fallback_options="-S autodetect"`. After the rest of the chroot setup
+  succeeds, the installer checks the normal and fallback EFI loaders, the
+  loader configuration and both UKIs on the selected ESP.
   It clears all firmware `Boot####` options (including inactive and unordered
   entries), the previous one-time selection and boot order, then registers
   systemd-boot. It verifies that the active Linux Boot Manager is first in
   the boot order. Versions of bootctl that also register a Fallback Linux
   Boot Manager can place that entry second on the same ESP. This firmware
-  option points to `EFI/systemd/systemd-boot-fallbackx64.efi`. The Arch
-  fallback initramfs is a separate choice inside systemd-boot. Firmware can
-  recreate device options at the next power-on.
+  option points to `EFI/systemd/systemd-boot-fallbackx64.efi`. The LTS UKI
+  and a fallback UKI, if you add one, are separate choices inside
+  systemd-boot. Firmware can recreate device options at the next power-on.
   If boot entry registration fails, the installer stops before shutdown. From the
   live ISO with the target still mounted, use `efibootmgr -v` to inspect the
   entries. To register the prepared loader again, run
@@ -77,13 +107,20 @@ hosts/nb-nee.env           NB-Nicola (laptop, Intel iGPU)
   env.
 - mkinitcpio configured through `/etc/mkinitcpio.conf.d/90-install.conf`
   (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules on nvidia).
-  The installer builds a bootable image before the AUR stage. On `pc` and
+  The installer builds bootable UKIs before the AUR stage. On `pc` and
   `nb`, it then selects the `arch-os` Plymouth theme at scale 1, rebuilds
-  the images and checks that the theme is present in the normal initramfs.
+  the UKIs and checks that the theme is inside each.
+- IPv6 disabled in the kernel (`ipv6.disable=1`) on every host. Network
+  profiles created later, such as Wi-Fi networks, keep NetworkManager's
+  default IPv6 method, which has no effect without IPv6 in the kernel.
+  NetworkManager has no global default for the method.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
-  cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
+  cups, avahi with mdns_minimal, bluetooth, fstrim.timer, paccache.timer
+  (removes all but the three newest versions of each package from the
+  pacman cache once a week), reflector.service
   at boot and reflector.timer overridden via a systemd drop-in to run daily,
-  plus the per-host timesync and power daemon. NVIDIA suspend/resume uses
+  both with the countries of `REFLECTOR_COUNTRIES`, plus the per-host
+  timesync and power daemon. NVIDIA suspend/resume uses
   the defaults supplied by the current driver packages.
 - sudo via a validated `/etc/sudoers.d/` drop-in, user creation with zsh,
   XDG user directories, pam_env XDG base dirs, KDE keyboard and locale
@@ -119,21 +156,36 @@ SecureBoot is 0. The fresh installation uses newly generated keys for that
 machine and requires no backup of the previous keys.
 
 After the final boot loader install, the target system creates its own keys on
-the encrypted root volume. It signs the kernel, both installed loader copies,
+the encrypted root volume. It signs both UKIs, both installed loader copies,
 the optional systemd-boot update fallback when present, and a signed source for
-future `bootctl` updates. It registers those files with sbctl for package updates.
-The boot entries use external initramfs files, which the kernel signature does
-not cover. After verifying each signed image with the new db certificate, the
-installer enrolls its keys with `sbctl enroll-keys -m` (includes Microsoft
+future `bootctl` updates. It registers those files with sbctl for package
+updates, and the mkinitcpio hook of sbctl signs every rebuilt UKI. The
+signature thus covers the initramfs and the kernel command line too. Pacman
+still copies the bare kernels to `/boot/vmlinuz-linux` and
+`/boot/vmlinuz-linux-lts`, which stay unsigned on purpose: the firmware
+refuses to start them, so nobody can boot a signed kernel with another
+initramfs or command line. `sbctl verify` therefore lists them as not signed.
+After verifying each signed image with the new db certificate, the installer
+enrolls its keys with `sbctl enroll-keys -m` (includes Microsoft
 certificates) and checks PK, KEK and db against the certificates in firmware.
 
 Press Enter at the usual power-off prompt. At the next power-on, remove the USB,
 enable Secure Boot in firmware and boot Arch from the internal drive. Check
 `sudo sbctl status` for **Secure Boot enabled** and **Setup Mode disabled**.
 If you used **Clear All Secure Boot Keys**, also inspect the revocation list with
-`sudo efi-readvar -v dbx`. Firmware can clear this list, and `sbctl enroll-keys -m` writes PK, KEK and db only. If dbx is missing or empty, check for a
-**UEFI dbx** update with fwupd after boot. For future reinstalls you can keep
+`sudo efi-readvar -v dbx`. Firmware can clear this list, and `sbctl enroll-keys -m` writes PK, KEK and db only. If dbx is missing or empty, look for a
+**UEFI dbx** update with `fwupdmgr get-updates` after boot. For future reinstalls you can keep
 an encrypted copy of the newly generated `/var/lib/sbctl/` off the machine.
+
+Every host installs fwupd for firmware updates from LVFS, for example for the
+UEFI firmware, SSDs and the dbx. Check with `fwupdmgr refresh` and
+`fwupdmgr get-updates`, install with `fwupdmgr update`. A UEFI capsule update
+needs fwupd's loader `fwupdx64.efi` at the next boot. With Secure Boot
+enabled, fwupd only starts its signed copy `fwupdx64.efi.signed`. On `pc` and
+`nb`, the installer creates that copy with the new db key and registers it
+with sbctl, which signs it again after fwupd-efi updates. Because these
+systems boot without shim, it also sets `DisableShimForSecureBoot=true` in the
+`[uefi_capsule]` section of `/etc/fwupd/fwupd.conf`.
 
 If enrollment or readback fails, leave the USB in place and the target mounted.
 From the live ISO, open `arch-chroot -S /mnt` and inspect `sbctl status`,
@@ -151,7 +203,8 @@ The games disk gets one GPT partition, a fresh LUKS2 container and ext4
 at `/etc/luks-keys/cryptgames.key` on the encrypted system volume. This is the
 only key for `cryptgames` and unlocks it automatically at boot. To retain
 access to the games disk after losing the system disk, keep an external
-encrypted backup of the keyfile. The LUKS header backup is in `/root/luks-backups/`.
+encrypted backup of the keyfile. Its LUKS header backup is in `/root/luks-backups/`,
+next to the one of the system disk.
 The installer writes the new UUIDs to crypttab and fstab, grants the
 `games` group inherited write access under `/data/games` and creates an empty
 `/data/games/SteamLibrary`. After login, install Steam and select that folder
@@ -188,17 +241,21 @@ Both install the KDE network applications individually to omit KDE Connect.
 Both install iperf3, bind, openbsd-netcat, ioping, gptfdisk, Discord, pdftk,
 fastfetch and dialog. They bootstrap yay as the new user and install the
 Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
-for Powerlevel10k, Arduino IDE, cc65-git, code-features, code-marketplace,
-the prebuilt OrcaSlicer AppImage (`orca-slicer-bin`) and Ventoy.
+for Powerlevel10k, Powerlevel10k itself (`zsh-theme-powerlevel10k-git`),
+Arduino IDE, cc65-git, code-features, code-marketplace,
+the prebuilt OrcaSlicer AppImage (`orca-slicer-bin`) and Ventoy. If yay or
+an AUR package fails to build, the installation stops.
 Both profiles pair cc65-git with the VICE emulator
 from the official repositories. The desktop also installs virtio-win for Windows guests.
 Select the printer connection in CUPS after login. On both personal profiles,
-yay cleans all selected build directories, skips the diff display and keeps
-build dependencies. These settings apply during installation and on later
+yay cleans all selected build directories, shows the PKGBUILD diffs of
+updates to installed AUR packages (not of new installs) and keeps build
+dependencies. These settings apply during installation and on later
 yay runs. For pacman, including calls from makepkg and yay, sudo waits for
 password input without a time limit. The desktop adds CUDA, OpenCL, OpenRCT2 and VirtualBox
-with DKMS modules alongside libvirt and virt-manager. It also installs
-guestfs-tools, hashcat and MediathekView. Both gaming profiles install Gamescope,
+with DKMS modules alongside libvirt and virt-manager. It installs the headers
+of both kernels, so DKMS builds the NVIDIA and VirtualBox modules for each.
+It also installs guestfs-tools, hashcat and MediathekView. Both gaming profiles install Gamescope,
 MangoHud, GameMode and `ntsync-autoload`. The latter loads the kernel's
 `ntsync` module at boot for compatible Wine and Proton versions. The desktop
 requests the NVIDIA 32-bit driver and the notebook requests the Mesa/Radeon
@@ -210,8 +267,10 @@ The shared KDE defaults are the Austrian keyboard layout in `kxkbrc` and
 the regional formats in `plasma-localerc`. Configure the desktop in Plasma
 after first login.
 
-Both personal profiles set `MOZ_ENABLE_WAYLAND=1` in `/etc/environment`.
-The NVIDIA PC also sets `__GLX_VENDOR_LIBRARY_NAME=nvidia` for GLX clients.
+The NVIDIA PC sets `__GLX_VENDOR_LIBRARY_NAME=nvidia` in `/etc/environment`
+for GLX clients. Firefox (since version 121) and Thunderbird (since 128) use
+Wayland by default in a Wayland session, so no profile sets
+`MOZ_ENABLE_WAYLAND`.
 
 For `mss`, new Git repositories start on `main`. During installation, enter
 your commit author name and email to save them in your personal Git config,
@@ -220,10 +279,31 @@ or press Enter to configure the identity later.
 The `mss` profile enables the packaged SSH agent socket and sets
 `SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It runs the
 official Oh My Zsh installer as the desktop user with `--unattended --keep-zshrc`.
-A fresh account gets the upstream `~/.zshrc` with the `robbyrussell` theme
-and the `git` plugin. Existing checkouts get the same template if their
-`~/.zshrc` is missing. The setup also installs zsh-autosuggestions,
-zsh-syntax-highlighting and Powerlevel10k under `~/.oh-my-zsh/custom`.
+A fresh account gets the upstream `~/.zshrc` with the `robbyrussell` theme.
+Existing checkouts get the same template if their `~/.zshrc` is missing. In
+it, the setup replaces `plugins=(git)` with the plugin list in
+`common/setup-zsh.sh`, for example archlinux, git, history, nmap, sudo, tmux
+and z. A `~/.zshrc` of your own, or a link to one, stays as it is.
+zsh-syntax-highlighting comes last, followed only by history-substring-search,
+whose README asks for that order. Oh My Zsh ships history-substring-search,
+which binds the Up and Down keys, so it needs no package. The
+command-not-found plugin looks up missing commands with `pkgfile`, whose
+database the installer downloads once and `pkgfile-update.timer` refreshes
+daily. copypath and
+copyfile use `wl-copy` from `wl-clipboard`. zsh-autosuggestions and zsh-syntax-highlighting come
+from the Arch repositories on every host, an installation that both projects
+document and that pacman updates. For each, the setup writes a one-line
+plugin under `~/.oh-my-zsh/custom/plugins`, so `plugins=(...)` loads the
+packaged version by its usual name. Powerlevel10k has no package in the Arch
+repositories. It comes from the AUR package `zsh-theme-powerlevel10k-git`,
+which its README names as official and its author maintains. The link
+`~/.oh-my-zsh/custom/themes/powerlevel10k` points to the package, so
+`ZSH_THEME="powerlevel10k/powerlevel10k"` loads it. Update it with
+`yay -S zsh-theme-powerlevel10k-git`, as its README describes. Oh My Zsh has
+no package in the Arch repositories either, and its project documents only
+the installer and a manual clone. It therefore stays in `~/.oh-my-zsh` and
+updates with `omz update`. If the zsh setup fails, for example without
+network, the installation stops.
 Konsole opens `Profile 1` by default with `/bin/zsh` and the installed
 MesloLGS NF font at 16 pt.
 To use your existing Powerlevel10k prompt, restore your own `~/.zshrc`
@@ -264,11 +344,17 @@ The NAS proves its identity with a dedicated OpenSSH server in a container,
 because the OpenSSH of TrueNAS has no post-quantum host keys yet. The
 container runs Arch Linux with the current OpenSSH, offers only hybrid
 post-quantum host keys on port 2222 and accepts no logins. The regular SSH
-service of TrueNAS stays as it is. On the NAS console, create its directory
-`gallifrey/apps/nas-identity` and copy `nas/identity-sshd` into it:
+service of TrueNAS stays as it is. On the NAS console, first check
+`zfs get -H -o value acltype gallifrey/apps`. If it prints `nfsv4`, create
+`gallifrey/apps/nas-identity` as a dataset of its own with the Generic
+preset, because inherited NFSv4 ACLs can make the host keys look too open
+for sshd. Then create the directory, if it does not exist yet, and download
+`nas/identity-sshd` into it:
 
 ```sh
 install -d -m 700 /mnt/gallifrey/apps/nas-identity
+curl -fsSLo /mnt/gallifrey/apps/nas-identity/identity-sshd \
+  https://raw.githubusercontent.com/mschabhuettl/arch-linux-install/main/nas/identity-sshd
 ```
 
 Install `nas/compose.yaml` under Apps > Discover Apps > Custom App > Install
@@ -361,8 +447,9 @@ The direct DHCP profile for `enp5s0` is available for manual activation.
 The other two Ethernet ports use DHCP when connected. Libvirt autostarts
 `default` (NAT on `virbr0`, `192.168.122.0/24`) and `nwbridge` (guests on
 `bridge0`). Firewalld uses the public zone for the LAN and transfer VLAN,
-with SSH and the DHCPv6 client service enabled. The NAT bridge
-uses the libvirt zone. After boot, check the active links with
+with only the SSH service enabled. The NAT bridge
+uses the libvirt zone. IPv6 is off: every host boots with `ipv6.disable=1`,
+and all PC profiles set the IPv6 method `disabled`. After boot, check the active links with
 `nmcli connection show --active`, the VM networks with
 `virsh -c qemu:///system net-list --all` and zone membership with
 `sudo firewall-cmd --get-active-zones`.
@@ -373,9 +460,23 @@ pools `default` (`/var/lib/libvirt/images`), `ISOs` (`~/VMs/isos`) and
 account can traverse the home directory and has inherited read/write access
 in the VM tree. Check the result after boot with `virsh pool-list --all --details`.
 
+## Tests
+
+The scripts in `tests/` check the boot, Secure Boot, firmware entry, package
+cache and NAS identity helpers without touching the machine. The cache
+selection test replaces ip, nmcli and the NAS check with stubs. Run them with
+`for test in tests/*.sh; do bash "$test"; done`. They need openssh, jq,
+openssl, diffutils, python-paramiko and zsh. Tests for key types that the local OpenSSH
+cannot create are skipped. GitHub Actions runs shellcheck and these tests in
+an Arch Linux container on every push to main and every pull request.
+
 ## Notes
 
 - pacman runs interactively by design; answer its prompts.
+- Every error stops the installation. pacman only prints errors of its
+  hooks and continues, so the installer checks their results itself: the
+  UKIs must exist and contain their modules, and DKMS must have installed
+  every module for each kernel with headers.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
   and continue manually via `arch-chroot -S /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).

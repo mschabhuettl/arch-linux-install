@@ -11,5 +11,5 @@ autoconnect=false
 method=auto
 
 [ipv6]
-method=auto
+method=disabled
 addr-gen-mode=3

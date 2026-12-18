@@ -10,5 +10,5 @@ autoconnect-priority=-999
 method=auto
 
 [ipv6]
-method=auto
+method=disabled
 addr-gen-mode=3
