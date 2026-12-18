@@ -245,8 +245,10 @@ The shared KDE defaults are the Austrian keyboard layout in `kxkbrc` and
 the regional formats in `plasma-localerc`. Configure the desktop in Plasma
 after first login.
 
-Both personal profiles set `MOZ_ENABLE_WAYLAND=1` in `/etc/environment`.
-The NVIDIA PC also sets `__GLX_VENDOR_LIBRARY_NAME=nvidia` for GLX clients.
+The NVIDIA PC sets `__GLX_VENDOR_LIBRARY_NAME=nvidia` in `/etc/environment`
+for GLX clients. Firefox (since version 121) and Thunderbird (since 128) use
+Wayland by default in a Wayland session, so no profile sets
+`MOZ_ENABLE_WAYLAND`.
 
 For `mss`, new Git repositories start on `main`. During installation, enter
 your commit author name and email to save them in your personal Git config,

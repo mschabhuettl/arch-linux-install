@@ -301,18 +301,16 @@ XDG_DATA_HOME    DEFAULT=@{HOME}/.local/share
 XDG_STATE_HOME   DEFAULT=@{HOME}/.local/state
 EOF
 
-if [[ "$HOST" == pc || "$HOST" == nb ]]; then
-  verbose "Setting the graphics environment for desktop logins."
+# Firefox 121+ and Thunderbird 128+ use Wayland by default in a Wayland
+# session, so they need no MOZ_ENABLE_WAYLAND.
+if [[ "$GPU" == nvidia ]]; then
+  verbose "Selecting the NVIDIA GLX library for desktop logins."
   touch /etc/environment
   env_tmp=$(mktemp /etc/.environment.XXXXXX)
-  awk -v gpu="$GPU" '
-    /^[[:blank:]]*(export[[:blank:]]+)?MOZ_ENABLE_WAYLAND[[:blank:]]*=/ { next }
-    gpu == "nvidia" && /^[[:blank:]]*(export[[:blank:]]+)?__GLX_VENDOR_LIBRARY_NAME[[:blank:]]*=/ { next }
+  awk '
+    /^[[:blank:]]*(export[[:blank:]]+)?__GLX_VENDOR_LIBRARY_NAME[[:blank:]]*=/ { next }
     { print }
-    END {
-      print "MOZ_ENABLE_WAYLAND=1"
-      if (gpu == "nvidia") print "__GLX_VENDOR_LIBRARY_NAME=nvidia"
-    }
+    END { print "__GLX_VENDOR_LIBRARY_NAME=nvidia" }
   ' /etc/environment > "$env_tmp"
   chmod --reference=/etc/environment "$env_tmp"
   mv -f "$env_tmp" /etc/environment
