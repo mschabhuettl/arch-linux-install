@@ -257,9 +257,10 @@ from the Arch repositories on every host, an installation that both projects
 document and that pacman updates. For each, the setup writes a one-line
 plugin under `~/.oh-my-zsh/custom/plugins`, so `plugins=(...)` loads the
 packaged version by its usual name. Powerlevel10k is cloned into
-`~/.oh-my-zsh/custom/themes` as its README describes for Oh My Zsh. That
-README names only the AUR package `zsh-theme-powerlevel10k-git` as an
-official package, not the one in the Arch repositories. If the zsh setup
+`~/.oh-my-zsh/custom/themes` as its README describes for Oh My Zsh. Neither
+Powerlevel10k nor Oh My Zsh has a package in the Arch repositories. The
+Powerlevel10k README names the AUR package `zsh-theme-powerlevel10k-git` as
+its official package. If the zsh setup
 fails, for example without network, the installation continues and says
 how to run it again.
 Konsole opens `Profile 1` by default with `/bin/zsh` and the installed
