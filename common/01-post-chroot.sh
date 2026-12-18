@@ -357,25 +357,19 @@ if [[ "$USERNAME" == mss ]]; then
   fi
 fi
 
+# The zsh setup downloads from GitHub. A failure must not stop the boot setup.
+zsh_failed=false
 if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
-  run setpriv --reuid "$USERNAME" --regid users --init-groups \
-    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"
+  try setpriv --reuid "$USERNAME" --regid users --init-groups \
+    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh" ||
+    zsh_failed=true
 fi
 
 # Bootstrap the AUR helper as the desktop user after sudo and passwd are set.
+# AUR builds can fail for reasons outside this installer. A failure only skips
+# those packages, so the boot entries and Secure Boot below are still set up.
+aur_missing=()
 if [[ "$HOST" == pc || "$HOST" == nb ]]; then
-  if ! pacman -Q yay >/dev/null 2>&1; then
-    verbose "Building yay. If sudo asks, enter the new password for '$USERNAME'."
-    run setpriv --reuid "$USERNAME" --regid users --init-groups \
-      env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -euc '
-        build_dir=$(mktemp -d)
-        cleanup() { rm -rf -- "$build_dir"; }
-        trap cleanup EXIT
-        cd "$build_dir"
-        git clone https://aur.archlinux.org/yay.git .
-        makepkg -si
-      '
-  fi
   aur_pkgs=(
     brother-mfc-j5910dw plymouth-theme-arch-os ttf-meslo-nerd-font-powerlevel10k
     arduino-ide-bin cc65-git code-features code-marketplace orca-slicer-bin ventoy-bin
@@ -383,21 +377,46 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   if [[ "$HOST" == pc ]]; then
     aur_pkgs+=(virtio-win)
   fi
-  verbose "Installing AUR packages for $HOST."
-  run setpriv --reuid "$USERNAME" --regid users --init-groups \
-    env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" USER="$USERNAME" LOGNAME="$USERNAME" \
-    yay -S --needed "${aur_pkgs[@]}"
+  if ! pacman -Q yay >/dev/null 2>&1; then
+    verbose "Building yay. If sudo asks, enter the new password for '$USERNAME'."
+    try setpriv --reuid "$USERNAME" --regid users --init-groups \
+      env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -euc '
+        build_dir=$(mktemp -d)
+        cleanup() { rm -rf -- "$build_dir"; }
+        trap cleanup EXIT
+        cd "$build_dir"
+        git clone https://aur.archlinux.org/yay.git .
+        makepkg -si
+      ' || true
+  fi
+  if pacman -Q yay >/dev/null 2>&1; then
+    verbose "Installing AUR packages for $HOST."
+    try setpriv --reuid "$USERNAME" --regid users --init-groups \
+      env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" USER="$USERNAME" LOGNAME="$USERNAME" \
+      yay -S --needed "${aur_pkgs[@]}" || true
+  else
+    error_message "yay is not installed. Skipping the AUR packages."
+  fi
+  for pkg in yay "${aur_pkgs[@]}"; do
+    pacman -Q "$pkg" >/dev/null 2>&1 || aur_missing+=("$pkg")
+  done
 
-  verbose "Configuring the Arch OS boot splash."
-  [[ -s /usr/share/plymouth/themes/arch-os/arch-os.plymouth ]] || die "Missing arch-os Plymouth theme."
-  cat > /etc/plymouth/plymouthd.conf <<'EOF'
+  # The arch-os theme comes from the AUR. Arch's default theme bgrt replaces it.
+  theme=arch-os
+  if [[ ! -s /usr/share/plymouth/themes/$theme/$theme.plymouth ]]; then
+    error_message "The arch-os Plymouth theme is missing. Using the packaged bgrt theme."
+    theme=bgrt
+  fi
+  [[ -s /usr/share/plymouth/themes/$theme/$theme.plymouth ]] || die "Missing Plymouth theme $theme."
+  verbose "Configuring the $theme boot splash."
+  cat > /etc/plymouth/plymouthd.conf <<EOF
 [Daemon]
-Theme=arch-os
+Theme=$theme
 DeviceScale=1
 EOF
   run mkinitcpio -P
-  if ! lsinitcpio "$uki" | grep -E '^(\./|/)?usr/share/plymouth/themes/arch-os/arch-os\.plymouth$' > /dev/null; then
-    die "The unified kernel image does not contain the Arch OS Plymouth theme."
+  if ! lsinitcpio "$uki" | grep -E "^(\./|/)?usr/share/plymouth/themes/$theme/$theme\.plymouth$" > /dev/null; then
+    die "The unified kernel image does not contain the $theme Plymouth theme."
   fi
 
   # Package installation is complete. Set up cache selection for the first boot.
@@ -423,3 +442,19 @@ fi
 
 verbose "Post-chroot setup complete."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."
+if "$zsh_failed"; then
+  error_message "The Oh My Zsh setup failed. Run it again as $USERNAME from a checkout: bash common/setup-zsh.sh"
+fi
+if (( ${#aur_missing[@]} )); then
+  error_message "Missing AUR packages: ${aur_missing[*]}"
+  if [[ ${aur_missing[0]} == yay ]]; then
+    error_message "After the first boot, build yay: git clone https://aur.archlinux.org/yay.git && cd yay && makepkg -si"
+    aur_missing=("${aur_missing[@]:1}")
+  fi
+  if (( ${#aur_missing[@]} )); then
+    error_message "Install them as $USERNAME after the first boot: yay -S --needed ${aur_missing[*]}"
+  fi
+  if [[ " ${aur_missing[*]} " == *" plymouth-theme-arch-os "* ]]; then
+    error_message "Then select the theme again: sudo plymouth-set-default-theme -R arch-os"
+  fi
+fi
