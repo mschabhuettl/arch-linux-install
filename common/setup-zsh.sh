@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Run as the new desktop user. Keep normal tracking branches for omz update.
+# Run as the new desktop user of the mss profile (pc and nb). Keep normal
+# tracking branches for omz update.
 #
 # Each part uses the official way of its project. Oh My Zsh has no package
 # and documents its installer. zsh-autosuggestions and zsh-syntax-highlighting
@@ -10,12 +11,65 @@
 # ZSH_THEME="powerlevel10k/powerlevel10k".
 set -euo pipefail
 cd "$HOME"
+fresh=true
+if [[ -e .zshrc || -L .zshrc ]]; then
+  fresh=false
+fi
 if [[ ! -f .oh-my-zsh/oh-my-zsh.sh || ! -e .oh-my-zsh/.git ]]; then
   installer=$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)
   ZDOTDIR="$HOME" ZSH="$HOME/.oh-my-zsh" sh -c "$installer" "" --unattended --keep-zshrc
 elif [[ ! -e .zshrc && ! -L .zshrc ]]; then
   # Older installs cloned the framework without creating a startup file.
   cp .oh-my-zsh/templates/zshrc.zsh-template .zshrc
+fi
+
+# The plugins of the personal profiles replace plugins=(git) of an unchanged
+# template. A .zshrc of your own stays as it is, and so does the theme.
+# zsh-syntax-highlighting must come last, except for history-substring-search,
+# whose README asks to load it after zsh-syntax-highlighting. Oh My Zsh ships
+# both history plugins.
+plugin_list='plugins=(
+  archlinux
+  colored-man-pages
+  command-not-found
+  common-aliases
+  copypath
+  copyfile
+  cp
+  dircycle
+  dirhistory
+  dirpersist
+  emoji
+  emoji-clock
+  git
+  gitfast
+  history
+  man
+  nmap
+  rand-quote
+  rsync
+  sudo
+  tmux
+  web-search
+  z
+  zsh-autosuggestions
+  zsh-syntax-highlighting
+  history-substring-search
+)'
+if [[ -f .zshrc && ! -L .zshrc ]] && grep -qx 'plugins=(git)' .zshrc; then
+  tmp=$(mktemp .zshrc.XXXXXX)
+  trap 'rm -f -- "$tmp"' EXIT
+  while IFS= read -r line || [[ -n $line ]]; do
+    if [[ $line == 'plugins=(git)' ]]; then
+      printf '%s\n' "$plugin_list"
+    else
+      printf '%s\n' "$line"
+    fi
+  done < .zshrc > "$tmp"
+  chmod --reference=.zshrc "$tmp"
+  mv -f -- "$tmp" .zshrc
+elif "$fresh"; then
+  echo 'The new ~/.zshrc has no plugins=(git) line. Set the plugin list there yourself.' >&2
 fi
 
 custom=.oh-my-zsh/custom

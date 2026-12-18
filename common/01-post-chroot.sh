@@ -218,6 +218,13 @@ OnCalendar=daily
 EOF
 run systemctl enable reflector.service reflector.timer
 
+if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  # The command-not-found plugin of Oh My Zsh looks up missing commands with
+  # pkgfile. Fill its database now, the timer refreshes it daily.
+  run systemctl enable pkgfile-update.timer
+  try pkgfile --update || true
+fi
+
 # mDNS via avahi/nss-mdns instead of systemd-resolved.
 run sed -i '/^hosts:/ s/resolve/mdns_minimal [NOTFOUND=return] resolve/' /etc/nsswitch.conf
 run systemctl disable systemd-resolved.service

@@ -282,9 +282,18 @@ or press Enter to configure the identity later.
 The `mss` profile enables the packaged SSH agent socket and sets
 `SSH_AUTH_SOCK` in `.zprofile` when that socket is available. It runs the
 official Oh My Zsh installer as the desktop user with `--unattended --keep-zshrc`.
-A fresh account gets the upstream `~/.zshrc` with the `robbyrussell` theme
-and the `git` plugin. Existing checkouts get the same template if their
-`~/.zshrc` is missing. zsh-autosuggestions and zsh-syntax-highlighting come
+A fresh account gets the upstream `~/.zshrc` with the `robbyrussell` theme.
+Existing checkouts get the same template if their `~/.zshrc` is missing. In
+it, the setup replaces `plugins=(git)` with the plugin list in
+`common/setup-zsh.sh`, for example archlinux, git, history, nmap, sudo, tmux
+and z. A `~/.zshrc` of your own, or a link to one, stays as it is.
+zsh-syntax-highlighting comes last, followed only by history-substring-search,
+whose README asks for that order. Oh My Zsh ships history-substring-search,
+which binds the Up and Down keys, so it needs no package. The
+command-not-found plugin looks up missing commands with `pkgfile`, whose
+database the installer downloads once and `pkgfile-update.timer` refreshes
+daily. copypath and
+copyfile use `wl-copy` from `wl-clipboard`. zsh-autosuggestions and zsh-syntax-highlighting come
 from the Arch repositories on every host, an installation that both projects
 document and that pacman updates. For each, the setup writes a one-line
 plugin under `~/.oh-my-zsh/custom/plugins`, so `plugins=(...)` loads the
@@ -460,7 +469,7 @@ The scripts in `tests/` check the boot, Secure Boot, firmware entry, package
 cache and NAS identity helpers without touching the machine. The cache
 selection test replaces ip, nmcli and the NAS check with stubs. Run them with
 `for test in tests/*.sh; do bash "$test"; done`. They need openssh, jq,
-openssl, diffutils and python-paramiko. Tests for key types that the local OpenSSH
+openssl, diffutils, python-paramiko and zsh. Tests for key types that the local OpenSSH
 cannot create are skipped. GitHub Actions runs shellcheck and these tests in
 an Arch Linux container on every push to main and every pull request.
 
