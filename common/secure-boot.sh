@@ -20,7 +20,9 @@ sign_secure_boot_files() {
   local loader=/usr/lib/systemd/boot/efi/systemd-bootx64.efi
   local cert=/var/lib/sbctl/keys/db/db.pem
   local fallback="$esp/EFI/systemd/systemd-boot-fallbackx64.efi" image
-  local images=("$esp/vmlinuz-linux" "$esp/EFI/systemd/systemd-bootx64.efi" "$esp/EFI/BOOT/BOOTX64.EFI")
+  # Sign the UKI, never the bare vmlinuz-linux: a signed bare kernel would boot
+  # with any initramfs and command line placed next to it on the ESP.
+  local images=("$esp/$UKI_PATH" "$esp/EFI/systemd/systemd-bootx64.efi" "$esp/EFI/BOOT/BOOTX64.EFI")
   # bootctl may register its update fallback before it first creates the file.
   if [[ -e $fallback ]]; then
     images+=("$fallback")

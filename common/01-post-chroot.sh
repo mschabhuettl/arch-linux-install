@@ -129,21 +129,12 @@ if [[ -n "$CMDLINE_EXTRA" ]]; then
   CMDLINE+=" $CMDLINE_EXTRA"
 fi
 
-cat > /boot/loader/loader.conf <<EOF
-default  arch.conf
-timeout  0
-console-mode max
-editor   no
-EOF
+# Write the UKI preset before the package transaction, whose hooks already
+# run mkinitcpio. Without /etc/kernel/cmdline it would embed the ISO's.
+configure_uki / /boot "$CMDLINE"
+uki="/boot/$UKI_PATH"
 
-cat > /boot/loader/entries/arch.conf <<EOF
-title   Arch Linux
-linux   /vmlinuz-linux
-initrd  /initramfs-linux.img
-options $CMDLINE
-EOF
-
-verbose "Bootloader files and Arch boot entry prepared."
+verbose "Boot loader configuration and unified kernel image preset prepared."
 
 # --- package installation (single interactive transaction) -------------------
 verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
@@ -195,18 +186,11 @@ HOOKS=(${hooks[*]})
 MODULES=(${modules[*]})
 EOF
 
-verbose "Generating the bootable initramfs before user and AUR setup."
+verbose "Generating the bootable unified kernel image before user and AUR setup."
 run mkinitcpio -P
-[[ -s /boot/vmlinuz-linux && -s /boot/initramfs-linux.img ]] ||
-  die "Missing kernel or initramfs on the ESP after mkinitcpio."
-if [[ -s /boot/initramfs-linux-fallback.img ]]; then
-  cat > /boot/loader/entries/arch-fallback.conf <<EOF
-title   Arch Linux (fallback initramfs)
-linux   /vmlinuz-linux
-initrd  /initramfs-linux-fallback.img
-options $CMDLINE
-EOF
-fi
+[[ -s "$uki" ]] || die "Missing unified kernel image $uki after mkinitcpio."
+# pacstrap built a separate initramfs before the UKI preset existed.
+run rm -f -- /boot/initramfs-linux.img /boot/initramfs-linux-fallback.img
 
 # --- services ----------------------------------------------------------------
 verbose "Configuring services."
@@ -412,8 +396,8 @@ Theme=arch-os
 DeviceScale=1
 EOF
   run mkinitcpio -P
-  if ! lsinitcpio /boot/initramfs-linux.img | grep -E '^(\./|/)?usr/share/plymouth/themes/arch-os/arch-os\.plymouth$' > /dev/null; then
-    die "The normal initramfs does not contain the Arch OS Plymouth theme."
+  if ! lsinitcpio "$uki" | grep -E '^(\./|/)?usr/share/plymouth/themes/arch-os/arch-os\.plymouth$' > /dev/null; then
+    die "The unified kernel image does not contain the Arch OS Plymouth theme."
   fi
 
   # Package installation is complete. Set up cache selection for the first boot.
@@ -426,7 +410,7 @@ esp_device=$(lsblk -dnro MAJ:MIN "$esp")
   die "The selected system disk's ESP is not mounted at /boot."
 esp_uuid=$(blkid -s PARTUUID -o value "$esp")
 [[ -n "$esp_uuid" ]] || die "Cannot identify the selected EFI System Partition."
-for file in /boot/{EFI/systemd/systemd-bootx64.efi,EFI/BOOT/BOOTX64.EFI,loader/entries/arch.conf,vmlinuz-linux,initramfs-linux.img}; do
+for file in /boot/EFI/systemd/systemd-bootx64.efi /boot/EFI/BOOT/BOOTX64.EFI /boot/loader/loader.conf "$uki"; do
   [[ -s "$file" ]] || die "Missing or empty boot file: $file"
 done
 replace_firmware_boot_entries "$esp_uuid" /sys/firmware/efi/efivars
