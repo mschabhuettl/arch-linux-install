@@ -188,7 +188,7 @@ replace_firmware_boot_entries() (
   local boot_glob="Boot$hex$hex$hex$hex-$guid"
   [[ "$(findmnt -nro FSTYPE --target "$efivars")" == efivarfs && -r "$efivars" && -w "$efivars" ]] ||
     die "Writable UEFI firmware variables are required."
-  cd -- "$efivars"
+  cd -- "$efivars" || die "Cannot enter $efivars."
   LC_ALL=C efibootmgr -v || die "Cannot read UEFI boot entries."
   verbose "Replacing all firmware boot entries with the new Arch loader."
   if [[ -e BootNext-$guid ]]; then

@@ -164,6 +164,7 @@ read_erase_plan() {
   geometry=$(nvme "${nvme_id_ns[@]}" "$disk" -o json |
     jq -er '[.flbas, .dps] | select(all(.[]; type == "number" and . == floor and . >= 0 and . <= 255)) | @tsv') ||
     die "Cannot read the current namespace format for $disk."
+  # shellcheck disable=SC2034 # result is a nameref to the caller's variable.
   printf -v result '%s\t%s' "$ctrl" "$geometry"
 }
 

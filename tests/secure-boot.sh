@@ -1,8 +1,12 @@
 #!/bin/bash
+# Stubs replace commands and helpers that the tested functions call.
+# shellcheck disable=SC2329
 set -euo pipefail
 
 common="$(cd "$(dirname "$0")/../common" && pwd)"
+# shellcheck source=../common/lib.sh
 source "$common/lib.sh"
+# shellcheck source=../common/secure-boot.sh
 source "$common/secure-boot.sh"
 
 fixture=$(mktemp -d)
