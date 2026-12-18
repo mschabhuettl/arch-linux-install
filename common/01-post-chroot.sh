@@ -453,6 +453,8 @@ fi
 
 verbose "Post-chroot setup complete."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."
+verbose "Copy the LUKS header backups in /root/luks-backups/ to encrypted storage off this machine."
+verbose "A header backup unlocks the disk with the passphrase it was made with. Replace it after changing that passphrase."
 if "$zsh_failed"; then
   error_message "The Oh My Zsh setup failed. Run it again as $USERNAME from a checkout: bash common/setup-zsh.sh"
 fi

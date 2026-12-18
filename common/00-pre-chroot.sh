@@ -341,6 +341,14 @@ run pacman -Syy
 verbose "Installing the base system with pacstrap..."
 run pacstrap -K /mnt "${PACSTRAP_PKGS[@]}" "${UCODE}-ucode"
 
+# The header backup protects against a damaged header only once it is copied
+# off this disk. The end of the installation reminds you of that.
+system_luks_uuid=$(cryptsetup luksUUID "${TARGET_DISK}p3")
+[[ -n "$system_luks_uuid" ]] || die "Could not read the system LUKS UUID."
+run install -d -m 0700 /mnt/root/luks-backups
+(umask 077; run cryptsetup luksHeaderBackup "${TARGET_DISK}p3" \
+  --header-backup-file "/mnt/root/luks-backups/cryptlvm-$system_luks_uuid.img")
+
 if [[ "$HOST" == pc ]]; then
   create_games_drive "$GAMES_DISK" "$TARGET_DISK" "${seq[$GAMES_DISK]}"
 fi

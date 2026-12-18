@@ -59,6 +59,13 @@ tests/                             shell tests, also run by CI
   system passphrase once to set it and a second time to unlock the new volume.
 - CacheServer entries and reflector mirrorlist for the live system, then
   `pacstrap` and an fstab with `noatime`.
+- A LUKS header backup of the system disk in
+  `/root/luks-backups/cryptlvm-<UUID>.img`, readable by root only. If the
+  header gets damaged, the data is lost without such a backup. The copy on
+  the disk itself does not help then, so copy it to encrypted storage, such as
+  a USB stick or the NAS, after the installation. A header backup unlocks the disk
+  with the passphrase it was made with. After changing that passphrase, create
+  a new one with `sudo cryptsetup luksHeaderBackup` and delete the old copies.
 - Stages `01-post-chroot.sh` plus its env files into `/mnt/root/install` and
   offers to run it inside `arch-chroot -S` automatically.
 
@@ -195,7 +202,8 @@ The games disk gets one GPT partition, a fresh LUKS2 container and ext4
 at `/etc/luks-keys/cryptgames.key` on the encrypted system volume. This is the
 only key for `cryptgames` and unlocks it automatically at boot. To retain
 access to the games disk after losing the system disk, keep an external
-encrypted backup of the keyfile. The LUKS header backup is in `/root/luks-backups/`.
+encrypted backup of the keyfile. Its LUKS header backup is in `/root/luks-backups/`,
+next to the one of the system disk.
 The installer writes the new UUIDs to crypttab and fstab, grants the
 `games` group inherited write access under `/data/games` and creates an empty
 `/data/games/SteamLibrary`. After login, install Steam and select that folder
