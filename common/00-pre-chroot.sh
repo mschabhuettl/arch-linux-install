@@ -432,13 +432,18 @@ EOF
 verbose "Staged 01-post-chroot.sh, lib.sh, env files and state.env."
 
 # --- hand over to the chroot -------------------------------------------------
-read -r -p "Run 01-post-chroot.sh inside arch-chroot now? [Y/n] " chroot_confirm
-if [[ "$chroot_confirm" == [nN] ]]; then
-  verbose "Manual mode. To continue:"
-  verbose "  arch-chroot -S /mnt /root/install/01-post-chroot.sh"
-  verbose "After the chroot succeeds, run: rm -rf /mnt/root/install && umount -R /mnt && poweroff"
-  exit 0
-fi
+while true; do
+  read -r -p "Run 01-post-chroot.sh inside arch-chroot now? [Y/n] " chroot_confirm
+  case "${chroot_confirm,,}" in
+    ''|y|yes) break ;;
+    n|no)
+      verbose "Manual mode. To continue:"
+      verbose "  arch-chroot -S /mnt /root/install/01-post-chroot.sh"
+      verbose "After the chroot succeeds, run: rm -rf /mnt/root/install && umount -R /mnt && poweroff"
+      exit 0 ;;
+    *) error_message "Answer y or n." ;;
+  esac
+done
 
 verbose "Entering chroot to run 01-post-chroot.sh..."
 if arch-chroot -S /mnt /root/install/01-post-chroot.sh; then

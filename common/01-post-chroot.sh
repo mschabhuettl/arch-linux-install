@@ -198,8 +198,11 @@ run systemctl enable sshd.service NetworkManager.service fstrim.timer \
   avahi-daemon.service cups.service bluetooth.service firewalld.service \
   plasmalogin.service
 
-# reflector: run once at boot and refresh daily via the timer.
-run sed -i 's/^#\s*--country/--country/' /etc/xdg/reflector/reflector.conf
+# reflector: run once at boot and refresh daily via the timer, with the same
+# countries as during installation.
+reflector_conf=/etc/xdg/reflector/reflector.conf
+run sed -i '/^[[:space:]]*--country[[:space:]]/d' "$reflector_conf"
+printf -- '--country %s\n' "$REFLECTOR_COUNTRIES" >> "$reflector_conf"
 run install -d -m 755 /etc/systemd/system/reflector.timer.d
 cat > /etc/systemd/system/reflector.timer.d/override.conf <<'EOF'
 [Timer]

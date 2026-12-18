@@ -141,14 +141,26 @@ def matches(address, port, fingerprint):
             return transport.get_remote_server_key().fingerprint == fingerprint
 
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3:
+def main(argv):
+    if len(argv) != 3:
         sys.exit("Usage: verify-nas-host-key IPV4 PORT (SHA256 fingerprint on stdin)")
     logging.getLogger("paramiko").setLevel(logging.CRITICAL + 1)
     signal.alarm(4)
     try:
         fingerprint = input()
-        ok = matches(sys.argv[1], int(sys.argv[2]), fingerprint)
+        ok = matches(argv[1], int(argv[2]), fingerprint)
     except (EOFError, OSError, ValueError, OverflowError, paramiko.SSHException):
+        if not any(key.supported() for key in HYBRID_KEYS):
+            # The identity container offers only hybrid host keys.
+            print(
+                "NAS check: python-cryptography lacks ML-DSA (it needs version 47 or"
+                " later with OpenSSL 3.5 or later), so hybrid post-quantum host keys"
+                " cannot be verified.",
+                file=sys.stderr,
+            )
         sys.exit(1)
     sys.exit(0 if ok else 2)
+
+
+if __name__ == "__main__":
+    main(sys.argv)

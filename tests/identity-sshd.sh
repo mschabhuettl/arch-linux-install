@@ -44,6 +44,22 @@ check() {
 check 0 "$pin" 'pinned container key'
 check 2 'SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' 'other pin'
 
+# Without ML-DSA in python-cryptography the container's hybrid keys cannot be
+# checked. The verifier must fail and say why.
+result=0
+hint=$(printf '%s\n' "$pin" | python3 -IB -c '
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("verifier", sys.argv[1])
+verifier = importlib.util.module_from_spec(importlib.util.spec_from_loader("verifier", loader))
+loader.exec_module(verifier)
+verifier.mldsa = None
+verifier.main(["verify-nas-host-key", "127.0.0.1", sys.argv[2]])
+' "$root/common/verify-nas-host-key" "$port" 2>&1) || result=$?
+if (( result != 1 )) || [[ $hint != *'lacks ML-DSA'* ]]; then
+  printf 'without ML-DSA: expected exit 1 with a hint, got %s: %s\n' "$result" "$hint" >&2
+  exit 1
+fi
+
 # An empty method list in the refusal means the server offers no way to log in.
 denied=$(ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
   -p "$port" "$(id -un)@127.0.0.1" true 2>&1 || true)
