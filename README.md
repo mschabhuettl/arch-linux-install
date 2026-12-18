@@ -424,8 +424,9 @@ in the VM tree. Check the result after boot with `virsh pool-list --all --detail
 
 ## Tests
 
-The scripts in `tests/` check the boot, Secure Boot, firmware entry and NAS
-identity helpers without touching the machine. Run them with
+The scripts in `tests/` check the boot, Secure Boot, firmware entry, package
+cache and NAS identity helpers without touching the machine. The cache
+selection test replaces ip, nmcli and the NAS check with stubs. Run them with
 `for test in tests/*.sh; do bash "$test"; done`. They need openssh, jq,
 openssl, diffutils and python-paramiko. Tests for key types that the local OpenSSH
 cannot create are skipped. GitHub Actions runs shellcheck and these tests in
