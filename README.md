@@ -116,7 +116,9 @@ tests/                             shell tests, also run by CI
   default IPv6 method, which has no effect without IPv6 in the kernel.
   NetworkManager has no global default for the method.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
-  cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
+  cups, avahi with mdns_minimal, bluetooth, fstrim.timer, paccache.timer
+  (removes all but the three newest versions of each package from the
+  pacman cache once a week), reflector.service
   at boot and reflector.timer overridden via a systemd drop-in to run daily,
   both with the countries of `REFLECTOR_COUNTRIES`, plus the per-host
   timesync and power daemon. NVIDIA suspend/resume uses

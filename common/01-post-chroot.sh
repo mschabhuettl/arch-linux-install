@@ -202,8 +202,8 @@ done
 # --- services ----------------------------------------------------------------
 verbose "Configuring services."
 run systemctl enable sshd.service NetworkManager.service fstrim.timer \
-  avahi-daemon.service cups.service bluetooth.service firewalld.service \
-  plasmalogin.service
+  paccache.timer avahi-daemon.service cups.service bluetooth.service \
+  firewalld.service plasmalogin.service
 
 # reflector: run once at boot and refresh daily via the timer, with the same
 # countries as during installation.
