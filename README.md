@@ -101,6 +101,10 @@ tests/                             shell tests, also run by CI
   `nb`, it then selects the `arch-os` Plymouth theme at scale 1, rebuilds
   the UKI and checks that the theme is inside. If the theme's AUR package is
   missing, it uses Arch's default theme `bgrt` instead.
+- IPv6 disabled in the kernel (`ipv6.disable=1`) on every host. Network
+  profiles created later, such as Wi-Fi networks, keep NetworkManager's
+  default IPv6 method, which has no effect without IPv6 in the kernel.
+  NetworkManager has no global default for the method.
 - Services: sshd, NetworkManager, plasmalogin (SDDM successor), firewalld,
   cups, avahi with mdns_minimal, bluetooth, fstrim.timer, reflector.service
   at boot and reflector.timer overridden via a systemd drop-in to run daily,
@@ -410,8 +414,9 @@ The direct DHCP profile for `enp5s0` is available for manual activation.
 The other two Ethernet ports use DHCP when connected. Libvirt autostarts
 `default` (NAT on `virbr0`, `192.168.122.0/24`) and `nwbridge` (guests on
 `bridge0`). Firewalld uses the public zone for the LAN and transfer VLAN,
-with SSH and the DHCPv6 client service enabled. The NAT bridge
-uses the libvirt zone. After boot, check the active links with
+with only the SSH service enabled. The NAT bridge
+uses the libvirt zone. IPv6 is off: every host boots with `ipv6.disable=1`,
+and all PC profiles set the IPv6 method `disabled`. After boot, check the active links with
 `nmcli connection show --active`, the VM networks with
 `virsh -c qemu:///system net-list --all` and zone membership with
 `sudo firewall-cmd --get-active-zones`.
