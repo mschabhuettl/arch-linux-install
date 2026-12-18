@@ -30,14 +30,6 @@ require_vars USERNAME VG_NAME TIMEZONE KEYMAP LOCALE_LANG GEN_LOCALES \
 
 verbose "Running post-chroot setup for host '$HOST' ($HOSTNAME) on $TARGET_DISK."
 
-# Steps that may fail without stopping the installation report here. The end
-# of the script lists them again and saves them in /root/install-problems.txt.
-problems=()
-problem() {
-  error_message "$1"
-  problems+=("$1")
-}
-
 # --- host switches -> concrete settings --------------------------------------
 case "$UCODE" in
   amd|intel) ;;
@@ -218,7 +210,7 @@ if command -v dkms > /dev/null; then
     for module in "${dkms_modules[@]}"; do
       dkms_state=$(dkms status "$module" -k "$kver" 2>&1) || true
       if [[ "$dkms_state" != *': installed'* ]]; then
-        problem "DKMS did not install $module for kernel $kver. Check it with: dkms status"
+        die "DKMS did not install $module for kernel $kver. Check it with: dkms status"
       fi
     done
   done
@@ -247,8 +239,7 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   # The command-not-found plugin of Oh My Zsh looks up missing commands with
   # pkgfile. Fill its database now, the timer refreshes it daily.
   run systemctl enable pkgfile-update.timer
-  try pkgfile --update ||
-    problem "The pkgfile database is missing. Run sudo pkgfile --update or wait for pkgfile-update.timer."
+  run pkgfile --update
 fi
 
 # mDNS via avahi/nss-mdns instead of systemd-resolved.
@@ -398,18 +389,25 @@ if [[ "$USERNAME" == mss ]]; then
   fi
 fi
 
-# The zsh setup downloads from GitHub. A failure must not stop the boot setup.
 if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
-  try setpriv --reuid "$USERNAME" --regid users --init-groups \
-    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh" ||
-    problem "The Oh My Zsh setup did not finish. Repeat it as $USERNAME from a checkout: bash common/setup-zsh.sh"
+  run setpriv --reuid "$USERNAME" --regid users --init-groups \
+    env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh"
 fi
 
 # Bootstrap the AUR helper as the desktop user after sudo and passwd are set.
-# AUR builds can fail for reasons outside this installer. A failure only skips
-# those packages, so the boot entries and Secure Boot below are still set up.
-aur_missing=()
 if [[ "$HOST" == pc || "$HOST" == nb ]]; then
+  if ! pacman -Q yay >/dev/null 2>&1; then
+    verbose "Building yay. If sudo asks, enter the new password for '$USERNAME'."
+    run setpriv --reuid "$USERNAME" --regid users --init-groups \
+      env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -euc '
+        build_dir=$(mktemp -d)
+        cleanup() { rm -rf -- "$build_dir"; }
+        trap cleanup EXIT
+        cd "$build_dir"
+        git clone https://aur.archlinux.org/yay.git .
+        makepkg -si
+      '
+  fi
   aur_pkgs=(
     brother-mfc-j5910dw plymouth-theme-arch-os ttf-meslo-nerd-font-powerlevel10k
     zsh-theme-powerlevel10k-git arduino-ide-bin cc65-git code-features code-marketplace
@@ -418,60 +416,25 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   if [[ "$HOST" == pc ]]; then
     aur_pkgs+=(virtio-win)
   fi
-  if ! pacman -Q yay >/dev/null 2>&1; then
-    verbose "Building yay. If sudo asks, enter the new password for '$USERNAME'."
-    try setpriv --reuid "$USERNAME" --regid users --init-groups \
-      env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -euc '
-        build_dir=$(mktemp -d)
-        cleanup() { rm -rf -- "$build_dir"; }
-        trap cleanup EXIT
-        cd "$build_dir"
-        git clone https://aur.archlinux.org/yay.git .
-        makepkg -si
-      ' || true
-  fi
-  if pacman -Q yay >/dev/null 2>&1; then
-    verbose "Installing AUR packages for $HOST."
-    try setpriv --reuid "$USERNAME" --regid users --init-groups \
-      env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" USER="$USERNAME" LOGNAME="$USERNAME" \
-      yay -S --needed "${aur_pkgs[@]}" || true
-  else
-    error_message "yay is not installed. Skipping the AUR packages."
-  fi
-  for pkg in yay "${aur_pkgs[@]}"; do
-    pacman -Q "$pkg" >/dev/null 2>&1 || aur_missing+=("$pkg")
+  verbose "Installing AUR packages for $HOST."
+  run setpriv --reuid "$USERNAME" --regid users --init-groups \
+    env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" USER="$USERNAME" LOGNAME="$USERNAME" \
+    yay -S --needed "${aur_pkgs[@]}"
+  for pkg in "${aur_pkgs[@]}"; do
+    pacman -Q "$pkg" >/dev/null 2>&1 || die "The AUR package $pkg is not installed."
   done
-  if (( ${#aur_missing[@]} )); then
-    problem "Missing AUR packages: ${aur_missing[*]}"
-    if [[ ${aur_missing[0]} == yay ]]; then
-      problem "After the first boot, build yay: git clone https://aur.archlinux.org/yay.git && cd yay && makepkg -si"
-      aur_missing=("${aur_missing[@]:1}")
-    fi
-    if (( ${#aur_missing[@]} )); then
-      problem "Install them as $USERNAME after the first boot: yay -S --needed ${aur_missing[*]}"
-    fi
-    if [[ " ${aur_missing[*]} " == *" plymouth-theme-arch-os "* ]]; then
-      problem "Then select the theme again: sudo plymouth-set-default-theme -R arch-os"
-    fi
-  fi
 
-  # The arch-os theme comes from the AUR. Arch's default theme bgrt replaces it.
-  theme=arch-os
-  if [[ ! -s /usr/share/plymouth/themes/$theme/$theme.plymouth ]]; then
-    problem "The arch-os Plymouth theme is missing. The boot splash uses Arch's bgrt theme."
-    theme=bgrt
-  fi
-  [[ -s /usr/share/plymouth/themes/$theme/$theme.plymouth ]] || die "Missing Plymouth theme $theme."
-  verbose "Configuring the $theme boot splash."
-  cat > /etc/plymouth/plymouthd.conf <<EOF
+  verbose "Configuring the Arch OS boot splash."
+  [[ -s /usr/share/plymouth/themes/arch-os/arch-os.plymouth ]] || die "Missing arch-os Plymouth theme."
+  cat > /etc/plymouth/plymouthd.conf <<'EOF'
 [Daemon]
-Theme=$theme
+Theme=arch-os
 DeviceScale=1
 EOF
   run mkinitcpio -P
   for uki in "${ukis[@]}"; do
-    if ! lsinitcpio "$uki" | grep -E "^(\./|/)?usr/share/plymouth/themes/$theme/$theme\.plymouth$" > /dev/null; then
-      die "The unified kernel image $uki does not contain the $theme Plymouth theme."
+    if ! lsinitcpio "$uki" | grep -E '^(\./|/)?usr/share/plymouth/themes/arch-os/arch-os\.plymouth$' > /dev/null; then
+      die "The unified kernel image $uki does not contain the Arch OS Plymouth theme."
     fi
   done
 
@@ -500,14 +463,3 @@ verbose "Post-chroot setup complete."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."
 verbose "Copy the LUKS header backups in /root/luks-backups/ to encrypted storage off this machine."
 verbose "A header backup unlocks the disk with the passphrase it was made with. Replace it after changing that passphrase."
-problems_file=/root/install-problems.txt
-if (( ${#problems[@]} )); then
-  (umask 077 && printf '%s\n' "${problems[@]}" > "$problems_file")
-  error_message "Problems that did not stop the installation, also saved in $problems_file:"
-  for line in "${problems[@]}"; do
-    error_message "  $line"
-  done
-else
-  rm -f -- "$problems_file"
-  verbose "All steps succeeded."
-fi

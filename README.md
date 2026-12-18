@@ -107,10 +107,9 @@ tests/                             shell tests, also run by CI
   env.
 - mkinitcpio configured through `/etc/mkinitcpio.conf.d/90-install.conf`
   (systemd hooks, sd-encrypt, `kms` on amdgpu and intel, NVIDIA modules on nvidia).
-  The installer builds a bootable UKI before the AUR stage. On `pc` and
+  The installer builds bootable UKIs before the AUR stage. On `pc` and
   `nb`, it then selects the `arch-os` Plymouth theme at scale 1, rebuilds
-  the UKI and checks that the theme is inside. If the theme's AUR package is
-  missing, it uses Arch's default theme `bgrt` instead.
+  the UKIs and checks that the theme is inside each.
 - IPv6 disabled in the kernel (`ipv6.disable=1`) on every host. Network
   profiles created later, such as Wi-Fi networks, keep NetworkManager's
   default IPv6 method, which has no effect without IPv6 in the kernel.
@@ -245,9 +244,7 @@ Brother MFC-J5910DW CUPS driver, the Arch OS Plymouth theme, Meslo Nerd Font
 for Powerlevel10k, Powerlevel10k itself (`zsh-theme-powerlevel10k-git`),
 Arduino IDE, cc65-git, code-features, code-marketplace,
 the prebuilt OrcaSlicer AppImage (`orca-slicer-bin`) and Ventoy. If yay or
-an AUR package fails to build, the installation continues with the boot
-setup and finally lists the missing packages with the commands to install
-them after the first boot.
+an AUR package fails to build, the installation stops.
 Both profiles pair cc65-git with the VICE emulator
 from the official repositories. The desktop also installs virtio-win for Windows guests.
 Select the printer connection in CUPS after login. On both personal profiles,
@@ -306,7 +303,7 @@ which its README names as official and its author maintains. The link
 no package in the Arch repositories either, and its project documents only
 the installer and a manual clone. It therefore stays in `~/.oh-my-zsh` and
 updates with `omz update`. If the zsh setup fails, for example without
-network, the installation continues and says how to run it again.
+network, the installation stops.
 Konsole opens `Profile 1` by default with `/bin/zsh` and the installed
 MesloLGS NF font at 16 pt.
 To use your existing Powerlevel10k prompt, restore your own `~/.zshrc`
@@ -476,13 +473,10 @@ an Arch Linux container on every push to main and every pull request.
 ## Notes
 
 - pacman runs interactively by design; answer its prompts.
-- Errors stop the installation, except for the AUR packages, the Oh My Zsh
-  setup, the arch-os Plymouth theme and the pkgfile database. The installer
-  collects those, lists them again at the end of the chroot step, right
-  before the power-off prompt, and saves them in `/root/install-problems.txt`.
-  pacman only prints errors of its hooks. Missing modules for a UKI stop
-  mkinitcpio, and the installer checks every DKMS module for each kernel with
-  headers, listing missing ones the same way.
+- Every error stops the installation. pacman only prints errors of its
+  hooks and continues, so the installer checks their results itself: the
+  UKIs must exist and contain their modules, and DKMS must have installed
+  every module for each kernel with headers.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
   and continue manually via `arch-chroot -S /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).

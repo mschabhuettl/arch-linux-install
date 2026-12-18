@@ -70,7 +70,7 @@ if [[ -f .zshrc && ! -L .zshrc ]] && grep -qx 'plugins=(git)' .zshrc; then
   chmod --reference=.zshrc "$tmp"
   mv -f -- "$tmp" .zshrc
 elif "$fresh"; then
-  # Finish the other steps, but let the installer report this.
+  # Finish the other steps, then fail, which stops the installer.
   echo 'The new ~/.zshrc has no plugins=(git) line. Set the plugin list there yourself.' >&2
   result=1
 fi

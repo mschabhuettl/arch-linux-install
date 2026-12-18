@@ -29,15 +29,6 @@ run() {
   fi
 }
 
-# Like run, but report a failure and return its status for optional steps.
-try() {
-  verbose "Executing: $*"
-  if ! "$@"; then
-    error_message "Command failed -> $*"
-    return 1
-  fi
-}
-
 require_root() {
   if [[ $EUID -ne 0 ]]; then
     die "This script must be run as root."
