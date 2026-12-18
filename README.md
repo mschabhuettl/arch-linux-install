@@ -264,17 +264,16 @@ The NAS proves its identity with a dedicated OpenSSH server in a container,
 because the OpenSSH of TrueNAS has no post-quantum host keys yet. The
 container runs Arch Linux with the current OpenSSH, offers only hybrid
 post-quantum host keys on port 2222 and accepts no logins. The regular SSH
-service of TrueNAS stays as it is. On the NAS console, create a directory for
-it on a pool, then copy `nas/identity-sshd` into it:
+service of TrueNAS stays as it is. On the NAS console, create its directory
+`gallifrey/apps/nas-identity` and copy `nas/identity-sshd` into it:
 
 ```sh
-install -d -m 700 /mnt/POOL/nas-identity
+install -d -m 700 /mnt/gallifrey/apps/nas-identity
 ```
 
 Install `nas/compose.yaml` under Apps > Discover Apps > Custom App > Install
-via YAML, with `/mnt/POOL/nas-identity` replaced by that directory. On its
-first start, the container installs OpenSSH, creates the host keys in that
-directory and writes their fingerprints to its log. To pick up a newer
+via YAML. On its first start, the container installs OpenSSH, creates the
+host keys in that directory and writes their fingerprints to its log. To pick up a newer
 OpenSSH, such as a release with `ssh-mldsa87-p384`, update or redeploy the
 app. A new key type gets its key on that start. If port 2222 is already taken
 on the NAS, change the published port in `nas/compose.yaml` and `nas_port` in
@@ -287,7 +286,7 @@ TrueNAS cannot read these keys, so the command uses openssl:
 
 ```sh
 for key in mldsa87_p384 mldsa44_ed25519; do
-  f=/mnt/POOL/nas-identity/keys/ssh_host_${key}_key.pub
+  f=/mnt/gallifrey/apps/nas-identity/keys/ssh_host_${key}_key.pub
   [ -e "$f" ] && { echo "SHA256:$(cut -d' ' -f2 "$f" | base64 -d |
     openssl dgst -sha256 -binary | base64 | tr -d =)"; break; }
 done

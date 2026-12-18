@@ -1,6 +1,6 @@
 # TrueNAS custom app (Apps > Discover Apps > Custom App > Install via YAML)
-# for the NAS identity check. Replace /mnt/POOL/nas-identity with the
-# directory that holds identity-sshd. The host keys are created there.
+# for the NAS identity check. /mnt/gallifrey/apps/nas-identity holds
+# identity-sshd, and the container keeps its host keys there.
 services:
   identity-sshd:
     image: archlinux:latest
@@ -9,7 +9,7 @@ services:
     ports:
       - "2222:2222"
     volumes:
-      - /mnt/POOL/nas-identity:/srv
+      - /mnt/gallifrey/apps/nas-identity:/srv
     security_opt:
       - no-new-privileges:true
     cap_drop:
