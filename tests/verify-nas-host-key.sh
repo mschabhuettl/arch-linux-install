@@ -17,7 +17,7 @@ for type in mldsa87-p384 mldsa44-ed25519; do
   ssh-keygen -q -Y sign -n test -f "$work/$type" "$work/$type.data"
   ssh-keygen -E sha256 -lf "$work/$type.pub" | cut -d' ' -f2 > "$work/$type.fp"
 
-  python3 -I - "$probe" "$work" "$type" <<'PY'
+  python3 -IB - "$probe" "$work" "$type" <<'PY'
 import base64
 import hashlib
 import importlib.machinery
