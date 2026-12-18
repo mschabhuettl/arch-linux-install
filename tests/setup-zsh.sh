@@ -31,8 +31,11 @@ source $ZSH/oh-my-zsh.sh
 EOF
 }
 
+# run_setup [STATUS] runs the setup and expects STATUS, 0 by default.
 run_setup() {
-  HOME="$home" bash -s < "$script" 2> "$work/err" || fail "setup failed: $(<"$work/err")"
+  local expected=${1:-0} status=0
+  HOME="$home" bash -s < "$script" 2> "$work/err" || status=$?
+  [[ $status == "$expected" ]] || fail "setup exited with $status instead of $expected: $(<"$work/err")"
   # The theme link comes last, so the whole script ran from stdin.
   [[ $(readlink "$home/.oh-my-zsh/custom/themes/powerlevel10k") == /usr/share/zsh-theme-powerlevel10k ]] ||
     fail 'missing Powerlevel10k link'
@@ -80,9 +83,10 @@ if [[ ! -L $home/.zshrc ]] || ! cmp -s "$work/dotfile" "$template"; then
   fail 'a linked .zshrc changed'
 fi
 
-# A changed upstream template is reported, not guessed at.
+# A changed upstream template is reported, not guessed at, after the other
+# steps are done.
 new_home changed
 sed -i 's/^plugins=(git)$/plugins=(git z)/' "$template"
-run_setup
+run_setup 1
 grep -Fq 'has no plugins=(git) line' "$work/err" || fail 'no warning for a changed template'
 cmp -s "$home/.zshrc" "$template" || fail 'a changed template was modified'

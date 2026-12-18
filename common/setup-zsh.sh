@@ -11,6 +11,7 @@
 # ZSH_THEME="powerlevel10k/powerlevel10k".
 set -euo pipefail
 cd "$HOME"
+result=0
 fresh=true
 if [[ -e .zshrc || -L .zshrc ]]; then
   fresh=false
@@ -69,7 +70,9 @@ if [[ -f .zshrc && ! -L .zshrc ]] && grep -qx 'plugins=(git)' .zshrc; then
   chmod --reference=.zshrc "$tmp"
   mv -f -- "$tmp" .zshrc
 elif "$fresh"; then
+  # Finish the other steps, but let the installer report this.
   echo 'The new ~/.zshrc has no plugins=(git) line. Set the plugin list there yourself.' >&2
+  result=1
 fi
 
 custom=.oh-my-zsh/custom
@@ -91,3 +94,4 @@ if [[ ! -e $theme && ! -L $theme ]]; then
   mkdir -p "$custom/themes"
   ln -s /usr/share/zsh-theme-powerlevel10k "$theme"
 fi
+exit "$result"

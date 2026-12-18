@@ -466,7 +466,11 @@ else
   exit 1
 fi
 
-verbose "Installation complete."
+if [[ -s /mnt/root/install-problems.txt ]]; then
+  error_message "Installation complete with the problems listed above. After boot, read them in /root/install-problems.txt."
+else
+  verbose "Installation complete."
+fi
 if read -r -p "Unmount /mnt and power off now? [Y/n] " poweroff_confirm &&
   [[ -z "$poweroff_confirm" || ${poweroff_confirm,,} == y || ${poweroff_confirm,,} == yes ]]; then
   cd /

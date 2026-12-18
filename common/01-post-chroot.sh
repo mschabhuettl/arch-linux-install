@@ -30,6 +30,14 @@ require_vars USERNAME VG_NAME TIMEZONE KEYMAP LOCALE_LANG GEN_LOCALES \
 
 verbose "Running post-chroot setup for host '$HOST' ($HOSTNAME) on $TARGET_DISK."
 
+# Steps that may fail without stopping the installation report here. The end
+# of the script lists them again and saves them in /root/install-problems.txt.
+problems=()
+problem() {
+  error_message "$1"
+  problems+=("$1")
+}
+
 # --- host switches -> concrete settings --------------------------------------
 case "$UCODE" in
   amd|intel) ;;
@@ -198,6 +206,23 @@ done
 for kernel in "${UKI_KERNELS[@]}"; do
   run rm -f -- "/boot/initramfs-$kernel.img" "/boot/initramfs-$kernel-fallback.img"
 done
+# pacman only prints errors of its hooks. Missing NVIDIA modules already stop
+# mkinitcpio above, but others such as VirtualBox's would go unnoticed. Check
+# each DKMS module for each kernel with headers.
+if command -v dkms > /dev/null; then
+  mapfile -t dkms_modules < <(dkms status | awk -F'[,:]' 'NF { print $1 }' | sort -u)
+  for build in /usr/lib/modules/*/build; do
+    [[ -e "$build" ]] || continue
+    kver=${build%/build}
+    kver=${kver##*/}
+    for module in "${dkms_modules[@]}"; do
+      dkms_state=$(dkms status "$module" -k "$kver" 2>&1) || true
+      if [[ "$dkms_state" != *': installed'* ]]; then
+        problem "DKMS did not install $module for kernel $kver. Check it with: dkms status"
+      fi
+    done
+  done
+fi
 
 # --- services ----------------------------------------------------------------
 verbose "Configuring services."
@@ -222,7 +247,8 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   # The command-not-found plugin of Oh My Zsh looks up missing commands with
   # pkgfile. Fill its database now, the timer refreshes it daily.
   run systemctl enable pkgfile-update.timer
-  try pkgfile --update || true
+  try pkgfile --update ||
+    problem "The pkgfile database is missing. Run sudo pkgfile --update or wait for pkgfile-update.timer."
 fi
 
 # mDNS via avahi/nss-mdns instead of systemd-resolved.
@@ -373,11 +399,10 @@ if [[ "$USERNAME" == mss ]]; then
 fi
 
 # The zsh setup downloads from GitHub. A failure must not stop the boot setup.
-zsh_failed=false
 if [[ -f "$SCRIPT_DIR/setup-zsh.sh" ]]; then
   try setpriv --reuid "$USERNAME" --regid users --init-groups \
     env HOME="/home/$USERNAME" USER="$USERNAME" LOGNAME="$USERNAME" bash -s < "$SCRIPT_DIR/setup-zsh.sh" ||
-    zsh_failed=true
+    problem "The Oh My Zsh setup did not finish. Repeat it as $USERNAME from a checkout: bash common/setup-zsh.sh"
 fi
 
 # Bootstrap the AUR helper as the desktop user after sudo and passwd are set.
@@ -416,11 +441,24 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   for pkg in yay "${aur_pkgs[@]}"; do
     pacman -Q "$pkg" >/dev/null 2>&1 || aur_missing+=("$pkg")
   done
+  if (( ${#aur_missing[@]} )); then
+    problem "Missing AUR packages: ${aur_missing[*]}"
+    if [[ ${aur_missing[0]} == yay ]]; then
+      problem "After the first boot, build yay: git clone https://aur.archlinux.org/yay.git && cd yay && makepkg -si"
+      aur_missing=("${aur_missing[@]:1}")
+    fi
+    if (( ${#aur_missing[@]} )); then
+      problem "Install them as $USERNAME after the first boot: yay -S --needed ${aur_missing[*]}"
+    fi
+    if [[ " ${aur_missing[*]} " == *" plymouth-theme-arch-os "* ]]; then
+      problem "Then select the theme again: sudo plymouth-set-default-theme -R arch-os"
+    fi
+  fi
 
   # The arch-os theme comes from the AUR. Arch's default theme bgrt replaces it.
   theme=arch-os
   if [[ ! -s /usr/share/plymouth/themes/$theme/$theme.plymouth ]]; then
-    error_message "The arch-os Plymouth theme is missing. Using the packaged bgrt theme."
+    problem "The arch-os Plymouth theme is missing. The boot splash uses Arch's bgrt theme."
     theme=bgrt
   fi
   [[ -s /usr/share/plymouth/themes/$theme/$theme.plymouth ]] || die "Missing Plymouth theme $theme."
@@ -462,19 +500,14 @@ verbose "Post-chroot setup complete."
 verbose "plasmalogin.service is enabled; the system boots into the greeter."
 verbose "Copy the LUKS header backups in /root/luks-backups/ to encrypted storage off this machine."
 verbose "A header backup unlocks the disk with the passphrase it was made with. Replace it after changing that passphrase."
-if "$zsh_failed"; then
-  error_message "The Oh My Zsh setup failed. Run it again as $USERNAME from a checkout: bash common/setup-zsh.sh"
-fi
-if (( ${#aur_missing[@]} )); then
-  error_message "Missing AUR packages: ${aur_missing[*]}"
-  if [[ ${aur_missing[0]} == yay ]]; then
-    error_message "After the first boot, build yay: git clone https://aur.archlinux.org/yay.git && cd yay && makepkg -si"
-    aur_missing=("${aur_missing[@]:1}")
-  fi
-  if (( ${#aur_missing[@]} )); then
-    error_message "Install them as $USERNAME after the first boot: yay -S --needed ${aur_missing[*]}"
-  fi
-  if [[ " ${aur_missing[*]} " == *" plymouth-theme-arch-os "* ]]; then
-    error_message "Then select the theme again: sudo plymouth-set-default-theme -R arch-os"
-  fi
+problems_file=/root/install-problems.txt
+if (( ${#problems[@]} )); then
+  (umask 077 && printf '%s\n' "${problems[@]}" > "$problems_file")
+  error_message "Problems that did not stop the installation, also saved in $problems_file:"
+  for line in "${problems[@]}"; do
+    error_message "  $line"
+  done
+else
+  rm -f -- "$problems_file"
+  verbose "All steps succeeded."
 fi

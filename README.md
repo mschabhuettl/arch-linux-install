@@ -476,6 +476,13 @@ an Arch Linux container on every push to main and every pull request.
 ## Notes
 
 - pacman runs interactively by design; answer its prompts.
+- Errors stop the installation, except for the AUR packages, the Oh My Zsh
+  setup, the arch-os Plymouth theme and the pkgfile database. The installer
+  collects those, lists them again at the end of the chroot step, right
+  before the power-off prompt, and saves them in `/root/install-problems.txt`.
+  pacman only prints errors of its hooks. Missing modules for a UKI stop
+  mkinitcpio, and the installer checks every DKMS module for each kernel with
+  headers, listing missing ones the same way.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
   and continue manually via `arch-chroot -S /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).
