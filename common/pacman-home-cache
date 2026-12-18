@@ -6,6 +6,8 @@ config=/etc/pacman.d/home-network-cache
 state=/run/pacman-home-cache
 default_include=$config/default/cache.conf
 nas=192.168.112.2
+# SSH port of the identity container from nas/compose.yaml.
+nas_port=2222
 probe=/usr/local/libexec/pacman-verify-nas-key
 
 # Ask for the route for the actual protocol, destination port and local user.
@@ -70,7 +72,7 @@ nas_check() {
   # host key from an SSH service that could not be reached on this interface.
   local result=0
   timeout -k 1 6 setpriv --reuid=nobody --regid="$(id -g nobody)" --clear-groups \
-    --bounding-set=-all --no-new-privs /usr/bin/python3 -I "$probe" "$1" 22 9>&- <<< "$fingerprint" || result=$?
+    --bounding-set=-all --no-new-privs /usr/bin/python3 -I "$probe" "$1" "$nas_port" 9>&- <<< "$fingerprint" || result=$?
   if [[ $result == 2 && -z $event ]]; then
     printf 'SSH host key mismatch at %s. Skipping that path.\n' "$1" >&2
   fi
@@ -136,7 +138,7 @@ if ! "$enroll"; then
   [[ -r "$config/nas-fingerprint" ]] || disabled 'enroll the NAS first with --trust-nas.'
   fingerprint=$(<"$config/nas-fingerprint")
 fi
-[[ $fingerprint =~ ^SHA256:[a-zA-Z0-9+/]{43}$ ]] || disabled 'invalid Ed25519 SHA256 fingerprint.'
+[[ $fingerprint =~ ^SHA256:[a-zA-Z0-9+/]{43}$ ]] || disabled 'invalid SHA256 host key fingerprint.'
 download_user=$(pacman-conf DownloadUser) || disabled 'could not read the pacman download user.'
 download_uid=$(id -u "${download_user:-root}") || disabled 'unknown pacman download user.'
 probe_uid=$(id -u nobody) || disabled 'missing unprivileged SSH verifier account.'
@@ -161,11 +163,11 @@ for mode in "${modes[@]}"; do
   before[$mode]=$(path_state "$mode" "${address[$mode]}" "${port[$mode]}" "$download_uid" download) || before[$mode]=
 done
 
-lan_path=$(path_state "$lan_mode" "$nas" 22 "$probe_uid") || lan_path=
+lan_path=$(path_state "$lan_mode" "$nas" "$nas_port" "$probe_uid") || lan_path=
 transfer_result=1
 if [[ -n ${before[transfer]:-} ]]; then
   transfer_ip=${address[transfer]}
-  transfer_path=$(path_state transfer "$transfer_ip" 22 "$probe_uid") || transfer_path=
+  transfer_path=$(path_state transfer "$transfer_ip" "$nas_port" "$probe_uid") || transfer_path=
   if [[ $transfer_path == "${before[transfer]}" ]]; then
     transfer_result=0
     nas_check "$transfer_ip" || transfer_result=$?
@@ -179,7 +181,7 @@ if [[ -n $lan_path ]] && {
   [[ ${before[$lan_mode]} == "$lan_path" ]] ||
   [[ ${before[transfer]:-} == *" $lan_path" && $transfer_result != 0 && $transfer_result != 2 ]];
 }; then
-  if nas_check "$nas" && [[ $(path_state "$lan_mode" "$nas" 22 "$probe_uid") == "$lan_path" ]]; then
+  if nas_check "$nas" && [[ $(path_state "$lan_mode" "$nas" "$nas_port" "$probe_uid") == "$lan_path" ]]; then
     lan_verified=true
   fi
 fi
@@ -191,7 +193,7 @@ for mode in "${modes[@]}"; do
   [[ $(path_state "$mode" "${address[$mode]}" "${port[$mode]}" "$download_uid" download) == "$snapshot" ]] || continue
   if [[ $mode == transfer ]]; then
     case $transfer_result in
-      0) [[ $(path_state transfer "$transfer_ip" 22 "$probe_uid") == "$snapshot" ]] || continue ;;
+      0) [[ $(path_state transfer "$transfer_ip" "$nas_port" "$probe_uid") == "$snapshot" ]] || continue ;;
       2) continue ;;
       *) [[ $lan_verified == true && $snapshot == *" $lan_path" ]] || continue ;;
     esac
@@ -200,7 +202,7 @@ for mode in "${modes[@]}"; do
   fi
   printf '%s\n' "${line[$mode]}" >> "$work/cache.conf"
 done
-[[ -s "$work/cache.conf" ]] || disabled 'no cache route with a verified NAS. Check the home connection, host key and SSH on port 22.'
+[[ -s "$work/cache.conf" ]] || disabled "no cache route with a verified NAS. Check the home connection, the host key and the identity container on port $nas_port."
 chmod 644 "$work/cache.conf"
 flock 9
 [[ $(<"$state/generation") == "${work##*/}" ]] || disabled 'another network event interrupted verification. Retry once connected.'

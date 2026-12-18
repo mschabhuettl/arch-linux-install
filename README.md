@@ -260,11 +260,40 @@ copies the PC's VLAN 160 profile into the target after the main pacman
 transaction. NetworkManager activates it at boot. After boot, use
 `ip -4 route get 192.168.160.103` to check the route.
 
+The NAS proves its identity with a dedicated OpenSSH server in a container,
+because the OpenSSH of TrueNAS has no post-quantum host keys yet. The
+container runs Arch Linux with the current OpenSSH, offers only hybrid
+post-quantum host keys on port 2222 and accepts no logins. The regular SSH
+service of TrueNAS stays as it is. On the NAS console, create its directory
+`gallifrey/apps/nas-identity` and copy `nas/identity-sshd` into it:
+
+```sh
+install -d -m 700 /mnt/gallifrey/apps/nas-identity
+```
+
+Install `nas/compose.yaml` under Apps > Discover Apps > Custom App > Install
+via YAML. On its first start, the container installs OpenSSH, creates the
+host keys in that directory and writes their fingerprints to its log. To pick up a newer
+OpenSSH, such as a release with `ssh-mldsa87-p384`, update or redeploy the
+app. A new key type gets its key on that start. If port 2222 is already taken
+on the NAS, change the published port in `nas/compose.yaml` and `nas_port` in
+`common/pacman-home-cache`.
+
 To enable verification on a particular machine, wait until it is installed
-and connected to the home LAN or Wi-Fi. Run
-`ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_ed25519_key.pub` on the trusted
-NAS console. On the PC or notebook, run this command and enter the `SHA256:…`
-field at the local prompt:
+and connected to the home LAN or Wi-Fi. On the trusted NAS console, print the
+fingerprint of the strongest host key of the container. The OpenSSH of
+TrueNAS cannot read these keys, so the command uses openssl:
+
+```sh
+for key in mldsa87_p384 mldsa44_ed25519; do
+  f=/mnt/gallifrey/apps/nas-identity/keys/ssh_host_${key}_key.pub
+  [ -e "$f" ] && { echo "SHA256:$(cut -d' ' -f2 "$f" | base64 -d |
+    openssl dgst -sha256 -binary | base64 | tr -d =)"; break; }
+done
+```
+
+On the PC or notebook, run this command and enter that fingerprint at the
+local prompt:
 
 ```sh
 sudo /usr/local/sbin/pacman-home-cache --trust-nas
@@ -275,21 +304,33 @@ across reboots. Cancelling the first enrollment or entering the wrong
 fingerprint keeps the static configuration. Once enrolled, pacman uses public
 mirrors when no cache qualifies. The NAS proves its identity without an SSH login.
 Pacoloco serves packages over HTTP in both modes. Repeat enrollment at home
-if the NAS host key changes.
+if the host key of the container changes.
+
+The check asks for the strongest hybrid post-quantum host key first:
+`ssh-mldsa87-p384` (ML-DSA-87 with ECDSA P-384, enabled in OpenSSH's
+development branch), then `ssh-mldsa44-ed25519` (ML-DSA-44 with Ed25519,
+OpenSSH 10.6 and later). Both parts of a hybrid signature must verify. A
+server without such a key proves its Ed25519 key instead. The enrolled
+fingerprint decides which key the NAS must prove. Whenever the container
+gains a stronger host key, the previous enrollment no longer matches, and
+pacman uses the mirrors until you enroll again with the new fingerprint. With
+python-paramiko 5.1 or later, the check also requires the post-quantum key
+exchange `mlkem768x25519-sha256`, which OpenSSH 9.9 and later offer, and it
+always uses AES-256-GCM.
 
 On the PC, the preferred cache uses the directly connected `transfer` VLAN
 160 on `bridge0`. The second cache uses the LAN route over `bridge0`. The PC
-can verify the NAS at `192.168.160.103:22` directly. If SSH is unavailable
-there, a successful check of `192.168.112.2:22` over the same parent bridge
-can confirm the home network. A different host key on the transfer address
-excludes that cache. The PC checks each package route separately when the
+can verify the NAS at `192.168.160.103:2222` directly. If the container is
+unreachable there, a successful check of `192.168.112.2:2222` over the same
+parent bridge can confirm the home network. A different host key on the
+transfer address excludes that cache. The PC checks each package route separately when the
 kernel reports route or policy-rule changes, including changes made outside
 NetworkManager. A VPN can take over one path while the other continues to
 serve packages. If neither qualifies, new transactions use the mirrors.
 
 The notebook enables only the
 `192.168.112.103:9129` cache when that address and the NAS at
-`192.168.112.2:22` use the same active Ethernet or WPA Wi-Fi connection.
+`192.168.112.2:2222` use the same active Ethernet or WPA Wi-Fi connection.
 Pacman reads its configuration at startup, so finish a running transaction
 before switching networks.
 
