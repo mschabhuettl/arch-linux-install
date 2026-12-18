@@ -103,10 +103,15 @@ exercise_configure() (
     printf 'read-back\n' >> "$fixture/events"
     [[ $inject != readback ]] || die 'injected readback failure'
   }
+  disable_fwupd_shim() {
+    printf 'fwupd-config %s\n' "$1" >> "$fixture/events"
+    [[ $inject != fwupd ]]
+  }
   configure_secure_boot "$esp"
 )
 
 source_loader=/usr/lib/systemd/boot/efi/systemd-bootx64.efi
+fwupd_loader=/usr/lib/fwupd/efi/fwupdx64.efi
 expected=("$esp/EFI/Linux/arch-linux.efi" "$esp/EFI/Linux/arch-linux-lts.efi"
   "$esp/EFI/systemd/systemd-bootx64.efi" "$esp/EFI/BOOT/BOOTX64.EFI")
 for layout in primary fallback; do
@@ -120,10 +125,12 @@ for layout in primary fallback; do
     printf 'check-mode\ncreate-keys\n'
     printf 'sign -s -o %s.signed %s\n' "$source_loader" "$source_loader"
     printf 'verify %s.signed\n' "$source_loader"
+    printf 'sign -s -o %s.signed %s\n' "$fwupd_loader" "$fwupd_loader"
+    printf 'verify %s.signed\n' "$fwupd_loader"
     for image in "${expected[@]}"; do
       printf 'sign -s %s\nverify %s\n' "$image" "$image"
     done
-    printf 'enroll-keys -m\nread-back\n'
+    printf 'fwupd-config /etc/fwupd/fwupd.conf\nenroll-keys -m\nread-back\n'
   } > "$fixture/expected-events"
   diff -u "$fixture/expected-events" "$fixture/events"
 done
@@ -135,5 +142,61 @@ if grep -q '^enroll-keys' "$fixture/events"; then
   exit 1
 fi
 : > "$fixture/events"
+reject exercise_configure fwupd
+if grep -q '^enroll-keys' "$fixture/events"; then
+  echo 'Firmware enrollment attempted after the fwupd setup failed' >&2
+  exit 1
+fi
+: > "$fixture/events"
 reject exercise_configure enrollment
 reject exercise_configure readback
+
+# fwupd.conf: the packaged file, an existing section and a missing file.
+conf="$fixture/fwupd.conf"
+check_fwupd_conf() {
+  disable_fwupd_shim "$conf"
+  cp "$conf" "$fixture/fwupd-once"
+  disable_fwupd_shim "$conf"
+  cmp -s "$conf" "$fixture/fwupd-once" || { echo 'fwupd.conf changed on a second run' >&2; exit 1; }
+  diff -u - "$conf"
+  [[ $(stat -c %a "$conf") == 640 ]] || { echo 'fwupd.conf lost its mode' >&2; exit 1; }
+}
+cat > "$conf" <<'EOF'
+[fwupd]
+# use `man 5 fwupd.conf` for documentation
+EOF
+chmod 640 "$conf"
+check_fwupd_conf <<'EOF'
+[fwupd]
+# use `man 5 fwupd.conf` for documentation
+
+[uefi_capsule]
+DisableShimForSecureBoot=true
+EOF
+cat > "$conf" <<'EOF'
+[fwupd]
+OnlyTrusted=true
+
+[uefi_capsule]
+EnableEfiDebugging=true
+DisableShimForSecureBoot = false
+
+[redfish]
+DisableShimForSecureBoot=false
+EOF
+check_fwupd_conf <<'EOF'
+[fwupd]
+OnlyTrusted=true
+
+[uefi_capsule]
+DisableShimForSecureBoot=true
+EnableEfiDebugging=true
+
+[redfish]
+DisableShimForSecureBoot=false
+EOF
+rm "$conf"
+check_fwupd_conf <<'EOF'
+[uefi_capsule]
+DisableShimForSecureBoot=true
+EOF

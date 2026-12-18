@@ -165,9 +165,19 @@ Press Enter at the usual power-off prompt. At the next power-on, remove the USB,
 enable Secure Boot in firmware and boot Arch from the internal drive. Check
 `sudo sbctl status` for **Secure Boot enabled** and **Setup Mode disabled**.
 If you used **Clear All Secure Boot Keys**, also inspect the revocation list with
-`sudo efi-readvar -v dbx`. Firmware can clear this list, and `sbctl enroll-keys -m` writes PK, KEK and db only. If dbx is missing or empty, check for a
-**UEFI dbx** update with fwupd after boot. For future reinstalls you can keep
+`sudo efi-readvar -v dbx`. Firmware can clear this list, and `sbctl enroll-keys -m` writes PK, KEK and db only. If dbx is missing or empty, look for a
+**UEFI dbx** update with `fwupdmgr get-updates` after boot. For future reinstalls you can keep
 an encrypted copy of the newly generated `/var/lib/sbctl/` off the machine.
+
+Every host installs fwupd for firmware updates from LVFS, for example for the
+UEFI firmware, SSDs and the dbx. Check with `fwupdmgr refresh` and
+`fwupdmgr get-updates`, install with `fwupdmgr update`. A UEFI capsule update
+needs fwupd's loader `fwupdx64.efi` at the next boot. With Secure Boot
+enabled, fwupd only starts its signed copy `fwupdx64.efi.signed`. On `pc` and
+`nb`, the installer creates that copy with the new db key and registers it
+with sbctl, which signs it again after fwupd-efi updates. Because these
+systems boot without shim, it also sets `DisableShimForSecureBoot=true` in the
+`[uefi_capsule]` section of `/etc/fwupd/fwupd.conf`.
 
 If enrollment or readback fails, leave the USB in place and the target mounted.
 From the live ISO, open `arch-chroot -S /mnt` and inspect `sbctl status`,

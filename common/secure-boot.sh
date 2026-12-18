@@ -18,6 +18,7 @@ require_secure_boot_setup() {
 sign_secure_boot_files() {
   local esp=$1
   local loader=/usr/lib/systemd/boot/efi/systemd-bootx64.efi
+  local fwupd=/usr/lib/fwupd/efi/fwupdx64.efi
   local cert=/var/lib/sbctl/keys/db/db.pem
   local fallback="$esp/EFI/systemd/systemd-boot-fallbackx64.efi" image kernel images=()
   # Sign the UKIs, never a bare /boot/vmlinuz-*: a signed bare kernel would
@@ -32,10 +33,42 @@ sign_secure_boot_files() {
   fi
   run sbctl sign -s -o "$loader.signed" "$loader"
   run sbverify --cert "$cert" "$loader.signed"
+  # With Secure Boot on, fwupd only starts the signed copy of its UEFI capsule
+  # loader. sbctl signs it again after fwupd-efi updates.
+  run sbctl sign -s -o "$fwupd.signed" "$fwupd"
+  run sbverify --cert "$cert" "$fwupd.signed"
   for image in "${images[@]}"; do
     run sbctl sign -s "$image"
     run sbverify --cert "$cert" "$image"
   done
+}
+
+# fwupd would start its signed capsule loader through shim. These systems boot
+# without shim, and the firmware trusts the own db key directly.
+disable_fwupd_shim() {
+  local conf=$1 tmp
+  [[ -e $conf ]] || install -D -m 640 /dev/null "$conf" || return 1
+  tmp=$(mktemp "$conf.XXXXXX") || return 1
+  if ! awk '
+    /^[[:blank:]]*\[/ {
+      section = /^[[:blank:]]*\[uefi_capsule\][[:blank:]]*$/
+      print
+      if (section && !done) { print "DisableShimForSecureBoot=true"; done = 1 }
+      next
+    }
+    section && /^[[:blank:]]*DisableShimForSecureBoot[[:blank:]]*=/ { next }
+    { print }
+    END {
+      if (done) exit
+      if (NR) print ""
+      print "[uefi_capsule]"
+      print "DisableShimForSecureBoot=true"
+    }
+  ' "$conf" > "$tmp" || ! chmod --reference="$conf" "$tmp"; then
+    rm -f -- "$tmp"
+    return 1
+  fi
+  mv -f -- "$tmp" "$conf"
 }
 
 verify_enrolled_keys() {
@@ -55,6 +88,7 @@ configure_secure_boot() (
   require_secure_boot_setup /sys/firmware/efi/efivars
   run sbctl create-keys
   sign_secure_boot_files "$1"
+  disable_fwupd_shim /etc/fwupd/fwupd.conf || die "Cannot configure fwupd for Secure Boot."
   run sbctl enroll-keys -m
   verify_enrolled_keys
   verbose "Verified boot image signatures and enrolled PK, KEK and db certificates."
