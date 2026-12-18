@@ -136,7 +136,7 @@ if ! "$enroll"; then
   [[ -r "$config/nas-fingerprint" ]] || disabled 'enroll the NAS first with --trust-nas.'
   fingerprint=$(<"$config/nas-fingerprint")
 fi
-[[ $fingerprint =~ ^SHA256:[a-zA-Z0-9+/]{43}$ ]] || disabled 'invalid Ed25519 SHA256 fingerprint.'
+[[ $fingerprint =~ ^SHA256:[a-zA-Z0-9+/]{43}$ ]] || disabled 'invalid SHA256 host key fingerprint.'
 download_user=$(pacman-conf DownloadUser) || disabled 'could not read the pacman download user.'
 download_uid=$(id -u "${download_user:-root}") || disabled 'unknown pacman download user.'
 probe_uid=$(id -u nobody) || disabled 'missing unprivileged SSH verifier account.'

@@ -261,10 +261,11 @@ transaction. NetworkManager activates it at boot. After boot, use
 `ip -4 route get 192.168.160.103` to check the route.
 
 To enable verification on a particular machine, wait until it is installed
-and connected to the home LAN or Wi-Fi. Run
-`ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_ed25519_key.pub` on the trusted
-NAS console. On the PC or notebook, run this command and enter the `SHA256:…`
-field at the local prompt:
+and connected to the home LAN or Wi-Fi. On the trusted NAS console, run
+`ssh-keygen -E sha256 -lf /etc/ssh/ssh_host_mldsa44_ed25519_key.pub`. If the
+NAS has no such key yet, use `/etc/ssh/ssh_host_ed25519_key.pub` instead. On
+the PC or notebook, run this command and enter the `SHA256:…` field at the
+local prompt:
 
 ```sh
 sudo /usr/local/sbin/pacman-home-cache --trust-nas
@@ -276,6 +277,14 @@ fingerprint keeps the static configuration. Once enrolled, pacman uses public
 mirrors when no cache qualifies. The NAS proves its identity without an SSH login.
 Pacoloco serves packages over HTTP in both modes. Repeat enrollment at home
 if the NAS host key changes.
+
+The check first asks the NAS for its hybrid post-quantum host key
+`ssh-mldsa44-ed25519`, which OpenSSH 10.6 and later provide. It combines
+ML-DSA-44 with Ed25519, and both signatures must verify. A NAS without that
+key proves its Ed25519 key instead. The enrolled fingerprint decides which
+key the NAS must prove. Once the NAS offers the post-quantum key, an Ed25519
+enrollment no longer matches, and pacman uses the mirrors until you enroll
+again with the new fingerprint.
 
 On the PC, the preferred cache uses the directly connected `transfer` VLAN
 160 on `bridge0`. The second cache uses the LAN route over `bridge0`. The PC
