@@ -389,9 +389,9 @@ enable verification, including while a VPN is connected or the notebook is away.
 
 | Machine and phase | First cache | Second cache | Fallback |
 | --- | --- | --- | --- |
-| PC and notebook during installation (ISO and chroot) | `192.168.112.103:9129` | — | HTTPS mirrors |
+| PC and notebook during installation (ISO and chroot) | `192.168.112.103:9129` | none | HTTPS mirrors |
 | Installed PC | `192.168.160.103:9129` | `192.168.112.103:9129` | HTTPS mirrors |
-| Installed notebook | `192.168.112.103:9129` | — | HTTPS mirrors |
+| Installed notebook | `192.168.112.103:9129` | none | HTTPS mirrors |
 
 This applies to packages from `core`, `extra` and enabled `multilib`, including
 repository dependencies installed by yay. Repository databases come from the

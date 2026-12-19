@@ -102,8 +102,8 @@ for plugin in "${packaged_plugins[@]}"; do
   fi
 done
 
-# The AUR stage runs after this script. The link works once the package is
-# installed, so a failed AUR build only needs the package installed later.
+# The AUR stage runs after this script and installs the package that this
+# link points to.
 theme=$custom/themes/powerlevel10k
 if [[ ! -e $theme && ! -L $theme ]]; then
   mkdir -p "$custom/themes"
