@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  schedule:
+    # Mondays at 04:17 UTC, for the preflight job: the installer is used
+    # rarely, and packages or Oh My Zsh can change in the meantime.
+    - cron: '17 4 * * 1'
 
 permissions:
   contents: read
@@ -33,3 +37,40 @@ jobs:
             bash "$test"
             echo "::endgroup::"
           done
+
+  preflight:
+    runs-on: ubuntu-latest
+    # What 00-pre-chroot.sh checks before it erases a disk, for every host:
+    # all packages in the Arch repositories and the AUR, and the Oh My Zsh
+    # files that the zsh setup relies on.
+    container: archlinux:latest
+    steps:
+      - name: Install tools from the Arch repositories
+        run: pacman -Syu --noconfirm --needed git jq
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preflight
+        run: |
+          status=0
+          for host in pc nb nb-nee; do
+            echo "::group::$host"
+            bash common/preflight.sh "$host" || status=1
+            echo "::endgroup::"
+          done
+          exit "$status"
+
+  keepalive:
+    # GitHub disables the schedule of a public repository after 60 days
+    # without repository activity. Enabling the workflow again resets that.
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Keep the weekly schedule enabled
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/actions/workflows/checks.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
