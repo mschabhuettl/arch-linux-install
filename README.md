@@ -537,7 +537,8 @@ local OpenSSH cannot create are skipped, and so is the DKMS test without dkms.
 GitHub Actions runs shellcheck and these tests in an Arch Linux container on
 every push to main and every pull request. A second job runs the preflight
 for all three hosts against the real Arch repositories, the AUR and Oh My
-Zsh. Both jobs also run every Monday, so a package that left the repositories
+Zsh, and makes sure that it rejects a host with packages that do not exist.
+Both jobs also run every Monday, so a package that left the repositories
 or the AUR, or a change in Oh My Zsh, shows up as a failed run before the
 next installation. GitHub disables the schedule of a public repository after
 60 days without activity. The weekly run therefore enables its own workflow
