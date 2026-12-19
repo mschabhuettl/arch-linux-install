@@ -15,7 +15,8 @@ Prepare the firmware as described under [Secure Boot](#secure-boot) before start
 ```
 common/00-pre-chroot.sh            live ISO part: erase, partition, LUKS+LVM, pacstrap
 common/01-post-chroot.sh           chroot part: system config, packages, services, user
-common/lib.sh                      shared helpers (logging, run, cache server, UKI, boot entries)
+common/preflight.sh                checks packages, AUR and Oh My Zsh before any disk is erased
+common/lib.sh                      shared helpers (logging, run, host settings, cache server, UKI, DKMS, boot entries)
 common/defaults.env                shared constants and package sets
 common/secure-boot.sh              Secure Boot check, signing and key enrollment (pc, nb)
 common/games-drive.sh              encrypted games disk of the desktop
@@ -38,6 +39,15 @@ tests/                             shell tests, also run by CI
 
 `00-pre-chroot.sh` (run from the Arch live ISO):
 
+- Run the preflight before the first disk prompt. `common/preflight.sh`
+  checks what the installation needs from outside this repository: pacman
+  must resolve every package of `pacstrap` and of the chroot transaction, the
+  AUR must have yay and every package in `AUR_PKGS`, and Oh My Zsh must still
+  serve its installer, the `plugins=(git)` line of its template and every
+  plugin of the list. It reports all problems at once and changes nothing. It
+  downloads the package databases into a temporary directory and leaves those
+  of the system alone, so it also runs on an installed system, for example
+  before a reinstall: `sudo bash common/preflight.sh pc`.
 - Apply the console keymap before passwords. Select the disks by role, check
   their size and usage, and confirm the complete plan with model and serial.
   Press Enter at each drive prompt to run the full four-step erase on that drive:
@@ -211,6 +221,57 @@ The installer writes the new UUIDs to crypttab and fstab, grants the
 in its Storage settings.
 No previous games key is needed to initialize the disk.
 
+### After the first boot
+
+What is left to do by hand, in this order. The sections named in brackets
+have the details.
+
+On every host:
+
+1. Check `systemctl --failed`. It should list no units.
+2. Copy the LUKS header backups from `/root/luks-backups/` to encrypted
+   storage off the machine. Only root can read them. They help only from
+   outside this disk.
+3. Look for firmware updates with `fwupdmgr refresh` and
+   `fwupdmgr get-updates` (Secure Boot).
+4. sshd runs with the packaged configuration, which accepts password logins.
+   Set up key authentication if you want to turn them off.
+
+On `pc` and `nb`:
+
+5. Before this boot, enable Secure Boot in the firmware. Then
+   `sudo sbctl status` should report **Secure Boot enabled** and **Setup Mode
+   disabled**, `sudo sbctl verify` should list only `/boot/vmlinuz-linux` and
+   `/boot/vmlinuz-linux-lts` as not signed, and `bootctl list` should show
+   `arch-linux.efi` as the default next to `arch-linux-lts.efi`. If you
+   cleared all Secure Boot keys, also check the dbx (Secure Boot).
+6. For your Powerlevel10k prompt, restore your own `~/.zshrc` and
+   `~/.p10k.zsh` (Personal configuration). Without them, zsh starts with the
+   `robbyrussell` theme and the plugin list of the installer.
+7. At home, enable the NAS check once the identity container runs:
+   `sudo /usr/local/sbin/pacman-home-cache --trust-nas`. Until then, pacman
+   uses the static cache list (Pacoloco at home).
+8. Select the printer connection in CUPS. If you skipped the Git identity
+   during installation, set it with `git config --global user.name` and
+   `user.email`.
+
+On `pc` only:
+
+9. Copy `/etc/luks-keys/cryptgames.key` to encrypted storage off the machine
+   if the games disk should survive the loss of the system disk (Desktop
+   games drive). Install Steam and select `/data/games/SteamLibrary`.
+10. Check the network and the VM setup with
+    `nmcli connection show --active`, `ip -4 route get 192.168.160.103`,
+    `virsh net-list --all` and `virsh pool-list --all --details` (PC network
+    and virtual machines).
+11. Start a VirtualBox VM once. VirtualBox and KVM share the CPU's
+    virtualization extension. If the VM fails with `VERR_SVM_IN_USE`, the
+    kernel parameter `kvm.enable_virt_at_load` decides whether KVM claims
+    the extension as soon as its module loads. Which value VirtualBox needs
+    has changed between its versions. Set it in `/etc/kernel/cmdline`,
+    rebuild the UKIs with `sudo mkinitcpio -P` and keep it in
+    `CMDLINE_EXTRA` of `hosts/pc.env` for the next installation.
+
 ## Host configuration
 
 Per-host switches in `hosts/<host>.env`:
@@ -227,6 +288,7 @@ Per-host switches in `hosts/<host>.env`:
 | `MODULES_EXTRA` | Extra initramfs modules (e.g. NIC drivers)           |
 | `GAMING`        | Enable multilib, the shared gaming tools and the GameMode group |
 | `EXTRA_PKGS`    | Host-only packages, same transaction as the rest     |
+| `AUR_PKGS`      | AUR packages, built with yay (`pc` and `nb`)         |
 | `CMDLINE_EXTRA` | Appended to the kernel command line                  |
 
 Shared constants (user name, VG name, timezone, cache server, package sets)
@@ -327,9 +389,9 @@ enable verification, including while a VPN is connected or the notebook is away.
 
 | Machine and phase | First cache | Second cache | Fallback |
 | --- | --- | --- | --- |
-| PC and notebook during installation (ISO and chroot) | `192.168.112.103:9129` | — | HTTPS mirrors |
+| PC and notebook during installation (ISO and chroot) | `192.168.112.103:9129` | none | HTTPS mirrors |
 | Installed PC | `192.168.160.103:9129` | `192.168.112.103:9129` | HTTPS mirrors |
-| Installed notebook | `192.168.112.103:9129` | — | HTTPS mirrors |
+| Installed notebook | `192.168.112.103:9129` | none | HTTPS mirrors |
 
 This applies to packages from `core`, `extra` and enabled `multilib`, including
 repository dependencies installed by yay. Repository databases come from the
@@ -462,21 +524,34 @@ in the VM tree. Check the result after boot with `virsh pool-list --all --detail
 
 ## Tests
 
-The scripts in `tests/` check the boot, Secure Boot, firmware entry, package
-cache and NAS identity helpers without touching the machine. The cache
-selection test replaces ip, nmcli and the NAS check with stubs. Run them with
+The scripts in `tests/` check the host settings, the preflight, the boot,
+Secure Boot, firmware entry, DKMS, package cache and NAS identity helpers
+without touching the machine. The cache selection test replaces ip, nmcli and
+the NAS check with stubs. The preflight test replaces pacman with a stub and
+the AUR and Oh My Zsh with a local web server. The DKMS test runs the real
+dkms on a module tree in a temporary directory. Run them with
 `for test in tests/*.sh; do bash "$test"; done`. They need openssh, jq,
-openssl, diffutils, python-paramiko and zsh. Tests for key types that the local OpenSSH
-cannot create are skipped. GitHub Actions runs shellcheck and these tests in
-an Arch Linux container on every push to main and every pull request.
+openssl, diffutils, python-paramiko, zsh and curl. Tests for key types that the
+local OpenSSH cannot create are skipped, and so is the DKMS test without dkms.
+
+GitHub Actions runs shellcheck and these tests in an Arch Linux container on
+every push to main and every pull request. A second job runs the preflight
+for all three hosts against the real Arch repositories, the AUR and Oh My
+Zsh, and makes sure that it rejects a host with packages that do not exist.
+Both jobs also run every Monday, so a package that left the repositories
+or the AUR, or a change in Oh My Zsh, shows up as a failed run before the
+next installation. GitHub disables the schedule of a public repository after
+60 days without activity. The weekly run therefore enables its own workflow
+again.
 
 ## Notes
 
 - pacman runs interactively by design; answer its prompts.
-- Every error stops the installation. pacman only prints errors of its
-  hooks and continues, so the installer checks their results itself: the
+- Every error stops the installation. The preflight finds what can be
+  known in advance before any disk is erased. pacman only prints errors of
+  its hooks and continues, so the installer checks their results itself: the
   UKIs must exist and contain their modules, and DKMS must have installed
-  every module for each kernel with headers.
+  every module with sources in `/usr/src` for each kernel with headers.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
   and continue manually via `arch-chroot -S /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).

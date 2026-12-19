@@ -54,6 +54,80 @@ require_vars() {
   done
 }
 
+# Translate the switches of the host env into packages, initramfs modules and
+# kernel options, and collect the packages of both installation steps.
+# preflight.sh resolves the same lists before any disk is erased.
+# shellcheck disable=SC2034 # The install scripts read these variables.
+resolve_host_settings() {
+  case "$UCODE" in
+    amd|intel) ;;
+    *) die "Unknown UCODE '$UCODE' (expected amd or intel)." ;;
+  esac
+
+  case "$GPU" in
+    nvidia)
+      GPU_PKGS=(nvidia-open-dkms)
+      GPU_MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)
+      GPU_CMDLINE="nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
+      # The kms hook must be omitted with the NVIDIA driver.
+      USE_KMS_HOOK=0
+      ;;
+    amdgpu)
+      GPU_PKGS=(mesa)
+      GPU_MODULES=(amdgpu)
+      GPU_CMDLINE=""
+      USE_KMS_HOOK=1
+      ;;
+    intel)
+      GPU_PKGS=(mesa)
+      GPU_MODULES=(i915)
+      GPU_CMDLINE=""
+      USE_KMS_HOOK=1
+      ;;
+    *)
+      die "Unknown GPU '$GPU' (expected nvidia, amdgpu or intel)."
+      ;;
+  esac
+
+  case "$POWER" in
+    ppd) POWER_PKGS=(power-profiles-daemon) ;;
+    tuned) POWER_PKGS=(tuned) ;;
+    tlp) POWER_PKGS=(tlp) ;;
+    *)   die "Unknown POWER '$POWER' (expected ppd, tuned or tlp)." ;;
+  esac
+
+  case "$TIMESYNC" in
+    timesyncd) TIMESYNC_PKGS=() ;;
+    chrony)    TIMESYNC_PKGS=(chrony) ;;
+    *)         die "Unknown TIMESYNC '$TIMESYNC' (expected timesyncd or chrony)." ;;
+  esac
+
+  # pacstrap in 00-pre-chroot.sh.
+  HOST_PACSTRAP_PKGS=("${PACSTRAP_PKGS[@]}")
+  if [[ "$HOST" == pc ]]; then
+    # setfacl for the games disk and the VM directories.
+    HOST_PACSTRAP_PKGS+=(acl)
+  fi
+  HOST_PACSTRAP_PKGS+=("${UCODE}-ucode")
+  # The single pacman transaction in 01-post-chroot.sh.
+  HOST_CHROOT_PKGS=("${COMMON_PKGS[@]}" "${GPU_PKGS[@]}" "${POWER_PKGS[@]}" "${TIMESYNC_PKGS[@]}" "${EXTRA_PKGS[@]}")
+  if [[ "$GAMING" == 1 ]]; then
+    HOST_CHROOT_PKGS+=("${GAMING_PKGS[@]}")
+  fi
+}
+
+# Add the multilib repository to a pacman.conf that does not have it yet.
+enable_multilib() {
+  local conf=$1
+  if ! pacman-conf --config "$conf" --repo-list | grep -Fx multilib > /dev/null; then
+    cat >> "$conf" <<'EOF'
+
+[multilib]
+Include = /etc/pacman.d/mirrorlist
+EOF
+  fi
+}
+
 # Keep managed entries in sync when retrying or changing the live ISO profile.
 add_cache_server() {
   local conf=$1 mode=${2:-static} tmp
@@ -145,6 +219,57 @@ timeout  0
 console-mode max
 editor   no
 EOF
+}
+
+# Print "name/version" of the DKMS module that a dkms.conf describes.
+dkms_module_id() (
+  set +eu
+  # dkms.conf is a shell fragment, and dkms reads it the same way.
+  # shellcheck source=/dev/null
+  source "$1" > /dev/null 2>&1
+  [[ -n "$PACKAGE_NAME" && -n "$PACKAGE_VERSION" ]] || exit 1
+  printf '%s/%s\n' "$PACKAGE_NAME" "$PACKAGE_VERSION"
+)
+
+# pacman only prints errors of its hooks and continues. Check that DKMS
+# installed every module with sources in SOURCE_TREE for every kernel that has
+# headers in MODULES_DIR. The module list comes from the sources, so a module
+# that DKMS never registered counts as missing too.
+check_dkms_modules() {
+  local source_tree=${1:-/usr/src} modules_dir=${2:-/usr/lib/modules}
+  local conf build kver module line installed result=0
+  local -a modules=() kernels=()
+  for conf in "$source_tree"/*/dkms.conf; do
+    [[ -f "$conf" ]] || continue
+    if module=$(dkms_module_id "$conf"); then
+      modules+=("$module")
+    else
+      error_message "Cannot read the module name and version from $conf."
+      result=1
+    fi
+  done
+  for build in "$modules_dir"/*/build; do
+    [[ -e "$build" ]] || continue
+    kver=${build%/build}
+    kernels+=("${kver##*/}")
+  done
+  for module in "${modules[@]}"; do
+    for kver in "${kernels[@]}"; do
+      # dkms prints "name/version, kernel, arch: installed", possibly with a
+      # note after it, or "name/version: added" without a build for the kernel.
+      installed=false
+      while IFS= read -r line; do
+        if [[ "$line" == "$module, $kver, "*': installed'* ]]; then
+          installed=true
+        fi
+      done < <(dkms status "$module" -k "$kver" 2> /dev/null)
+      if ! "$installed"; then
+        error_message "DKMS did not install $module for kernel $kver."
+        result=1
+      fi
+    done
+  done
+  return "$result"
 }
 
 firmware_has_loader() {

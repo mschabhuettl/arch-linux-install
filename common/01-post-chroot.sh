@@ -24,55 +24,14 @@ source "$SCRIPT_DIR/state.env"
 
 require_root
 require_vars USERNAME VG_NAME TIMEZONE KEYMAP LOCALE_LANG GEN_LOCALES \
-  CACHE_SERVER REFLECTOR_COUNTRIES COMMON_PKGS HOSTNAME SWAP_SIZE ROOT_SIZE \
-  GPU TIMESYNC POWER MODULES_EXTRA EXTRA_PKGS CMDLINE_EXTRA TARGET_DISK HOST \
-  UCODE
+  CACHE_SERVER REFLECTOR_COUNTRIES PACSTRAP_PKGS COMMON_PKGS GAMING GAMING_PKGS \
+  AUR_PKGS HOSTNAME SWAP_SIZE ROOT_SIZE GPU TIMESYNC POWER MODULES_EXTRA \
+  EXTRA_PKGS CMDLINE_EXTRA TARGET_DISK HOST UCODE
 
 verbose "Running post-chroot setup for host '$HOST' ($HOSTNAME) on $TARGET_DISK."
 
 # --- host switches -> concrete settings --------------------------------------
-case "$UCODE" in
-  amd|intel) ;;
-  *) die "Unknown UCODE '$UCODE' (expected amd or intel)." ;;
-esac
-
-case "$GPU" in
-  nvidia)
-    GPU_PKGS=(nvidia-open-dkms)
-    GPU_MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)
-    GPU_CMDLINE="nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
-    # The kms hook must be omitted with the NVIDIA driver.
-    USE_KMS_HOOK=0
-    ;;
-  amdgpu)
-    GPU_PKGS=(mesa)
-    GPU_MODULES=(amdgpu)
-    GPU_CMDLINE=""
-    USE_KMS_HOOK=1
-    ;;
-  intel)
-    GPU_PKGS=(mesa)
-    GPU_MODULES=(i915)
-    GPU_CMDLINE=""
-    USE_KMS_HOOK=1
-    ;;
-  *)
-    die "Unknown GPU '$GPU' (expected nvidia, amdgpu or intel)."
-    ;;
-esac
-
-case "$POWER" in
-  ppd) POWER_PKGS=(power-profiles-daemon) ;;
-  tuned) POWER_PKGS=(tuned) ;;
-  tlp) POWER_PKGS=(tlp) ;;
-  *)   die "Unknown POWER '$POWER' (expected ppd, tuned or tlp)." ;;
-esac
-
-case "$TIMESYNC" in
-  timesyncd) TIMESYNC_PKGS=() ;;
-  chrony)    TIMESYNC_PKGS=(chrony) ;;
-  *)         die "Unknown TIMESYNC '$TIMESYNC' (expected timesyncd or chrony)." ;;
-esac
+resolve_host_settings
 
 # --- timezone / clock / locale / hostname ------------------------------------
 verbose "Setting timezone and hardware clock."
@@ -141,16 +100,8 @@ verbose "Boot loader configuration and unified kernel image presets prepared."
 
 # --- package installation (single interactive transaction) -------------------
 verbose "Upgrading the system and installing packages (interactive, answer pacman's prompts)."
-pkgs=("${COMMON_PKGS[@]}" "${GPU_PKGS[@]}" "${POWER_PKGS[@]}" "${TIMESYNC_PKGS[@]}" "${EXTRA_PKGS[@]}")
 if [[ "$GAMING" == 1 ]]; then
-  if ! pacman-conf --repo-list | grep -Fx multilib > /dev/null; then
-    cat >> /etc/pacman.conf <<'EOF'
-
-[multilib]
-Include = /etc/pacman.d/mirrorlist
-EOF
-  fi
-  pkgs+=("${GAMING_PKGS[@]}")
+  enable_multilib /etc/pacman.conf
 fi
 if [[ "$HOST" == pc || "$HOST" == nb ]]; then
   # All package downloads in the chroot still use the live ISO's network.
@@ -158,7 +109,7 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
 else
   add_cache_server /etc/pacman.conf
 fi
-run pacman -Syyu --needed "${pkgs[@]}"
+run pacman -Syyu --needed "${HOST_CHROOT_PKGS[@]}"
 
 # Install selected /etc files without changing existing directories.
 if [[ -d "$SCRIPT_DIR/etc" ]]; then
@@ -199,21 +150,9 @@ for kernel in "${UKI_KERNELS[@]}"; do
   run rm -f -- "/boot/initramfs-$kernel.img" "/boot/initramfs-$kernel-fallback.img"
 done
 # pacman only prints errors of its hooks. Missing NVIDIA modules already stop
-# mkinitcpio above, but others such as VirtualBox's would go unnoticed. Check
-# each DKMS module for each kernel with headers.
+# mkinitcpio above, but others such as VirtualBox's would go unnoticed.
 if command -v dkms > /dev/null; then
-  mapfile -t dkms_modules < <(dkms status | awk -F'[,:]' 'NF { print $1 }' | sort -u)
-  for build in /usr/lib/modules/*/build; do
-    [[ -e "$build" ]] || continue
-    kver=${build%/build}
-    kver=${kver##*/}
-    for module in "${dkms_modules[@]}"; do
-      dkms_state=$(dkms status "$module" -k "$kver" 2>&1) || true
-      if [[ "$dkms_state" != *': installed'* ]]; then
-        die "DKMS did not install $module for kernel $kver. Check it with: dkms status"
-      fi
-    done
-  done
+  check_dkms_modules || die "DKMS did not install every module. Check it with: dkms status"
 fi
 
 # --- services ----------------------------------------------------------------
@@ -408,19 +347,11 @@ if [[ "$HOST" == pc || "$HOST" == nb ]]; then
         makepkg -si
       '
   fi
-  aur_pkgs=(
-    brother-mfc-j5910dw plymouth-theme-arch-os ttf-meslo-nerd-font-powerlevel10k
-    zsh-theme-powerlevel10k-git arduino-ide-bin cc65-git code-features code-marketplace
-    orca-slicer-bin ventoy-bin
-  )
-  if [[ "$HOST" == pc ]]; then
-    aur_pkgs+=(virtio-win)
-  fi
   verbose "Installing AUR packages for $HOST."
   run setpriv --reuid "$USERNAME" --regid users --init-groups \
     env HOME="/home/$USERNAME" XDG_CONFIG_HOME="/home/$USERNAME/.config" USER="$USERNAME" LOGNAME="$USERNAME" \
-    yay -S --needed "${aur_pkgs[@]}"
-  for pkg in "${aur_pkgs[@]}"; do
+    yay -S --needed "${AUR_PKGS[@]}"
+  for pkg in "${AUR_PKGS[@]}"; do
     pacman -Q "$pkg" >/dev/null 2>&1 || die "The AUR package $pkg is not installed."
   done
 
