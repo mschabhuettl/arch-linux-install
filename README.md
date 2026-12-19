@@ -221,6 +221,57 @@ The installer writes the new UUIDs to crypttab and fstab, grants the
 in its Storage settings.
 No previous games key is needed to initialize the disk.
 
+### After the first boot
+
+What is left to do by hand, in this order. The sections named in brackets
+have the details.
+
+On every host:
+
+1. Check `systemctl --failed`. It should list no units.
+2. Copy the LUKS header backups from `/root/luks-backups/` to encrypted
+   storage off the machine. Only root can read them. They help only from
+   outside this disk.
+3. Look for firmware updates with `fwupdmgr refresh` and
+   `fwupdmgr get-updates` (Secure Boot).
+4. sshd runs with the packaged configuration, which accepts password logins.
+   Set up key authentication if you want to turn them off.
+
+On `pc` and `nb`:
+
+5. Before this boot, enable Secure Boot in the firmware. Then
+   `sudo sbctl status` should report **Secure Boot enabled** and **Setup Mode
+   disabled**, `sudo sbctl verify` should list only `/boot/vmlinuz-linux` and
+   `/boot/vmlinuz-linux-lts` as not signed, and `bootctl list` should show
+   `arch-linux.efi` as the default next to `arch-linux-lts.efi`. If you
+   cleared all Secure Boot keys, also check the dbx (Secure Boot).
+6. For your Powerlevel10k prompt, restore your own `~/.zshrc` and
+   `~/.p10k.zsh` (Personal configuration). Without them, zsh starts with the
+   `robbyrussell` theme and the plugin list of the installer.
+7. At home, enable the NAS check once the identity container runs:
+   `sudo /usr/local/sbin/pacman-home-cache --trust-nas`. Until then, pacman
+   uses the static cache list (Pacoloco at home).
+8. Select the printer connection in CUPS. If you skipped the Git identity
+   during installation, set it with `git config --global user.name` and
+   `user.email`.
+
+On `pc` only:
+
+9. Copy `/etc/luks-keys/cryptgames.key` to encrypted storage off the machine
+   if the games disk should survive the loss of the system disk (Desktop
+   games drive). Install Steam and select `/data/games/SteamLibrary`.
+10. Check the network and the VM setup with
+    `nmcli connection show --active`, `ip -4 route get 192.168.160.103`,
+    `virsh net-list --all` and `virsh pool-list --all --details` (PC network
+    and virtual machines).
+11. Start a VirtualBox VM once. VirtualBox and KVM share the CPU's
+    virtualization extension. If the VM fails with `VERR_SVM_IN_USE`, the
+    kernel parameter `kvm.enable_virt_at_load` decides whether KVM claims
+    the extension as soon as its module loads. Which value VirtualBox needs
+    has changed between its versions. Set it in `/etc/kernel/cmdline`,
+    rebuild the UKIs with `sudo mkinitcpio -P` and keep it in
+    `CMDLINE_EXTRA` of `hosts/pc.env` for the next installation.
+
 ## Host configuration
 
 Per-host switches in `hosts/<host>.env`:
