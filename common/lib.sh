@@ -54,6 +54,80 @@ require_vars() {
   done
 }
 
+# Translate the switches of the host env into packages, initramfs modules and
+# kernel options, and collect the packages of both installation steps.
+# preflight.sh resolves the same lists before any disk is erased.
+# shellcheck disable=SC2034 # The install scripts read these variables.
+resolve_host_settings() {
+  case "$UCODE" in
+    amd|intel) ;;
+    *) die "Unknown UCODE '$UCODE' (expected amd or intel)." ;;
+  esac
+
+  case "$GPU" in
+    nvidia)
+      GPU_PKGS=(nvidia-open-dkms)
+      GPU_MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm)
+      GPU_CMDLINE="nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
+      # The kms hook must be omitted with the NVIDIA driver.
+      USE_KMS_HOOK=0
+      ;;
+    amdgpu)
+      GPU_PKGS=(mesa)
+      GPU_MODULES=(amdgpu)
+      GPU_CMDLINE=""
+      USE_KMS_HOOK=1
+      ;;
+    intel)
+      GPU_PKGS=(mesa)
+      GPU_MODULES=(i915)
+      GPU_CMDLINE=""
+      USE_KMS_HOOK=1
+      ;;
+    *)
+      die "Unknown GPU '$GPU' (expected nvidia, amdgpu or intel)."
+      ;;
+  esac
+
+  case "$POWER" in
+    ppd) POWER_PKGS=(power-profiles-daemon) ;;
+    tuned) POWER_PKGS=(tuned) ;;
+    tlp) POWER_PKGS=(tlp) ;;
+    *)   die "Unknown POWER '$POWER' (expected ppd, tuned or tlp)." ;;
+  esac
+
+  case "$TIMESYNC" in
+    timesyncd) TIMESYNC_PKGS=() ;;
+    chrony)    TIMESYNC_PKGS=(chrony) ;;
+    *)         die "Unknown TIMESYNC '$TIMESYNC' (expected timesyncd or chrony)." ;;
+  esac
+
+  # pacstrap in 00-pre-chroot.sh.
+  HOST_PACSTRAP_PKGS=("${PACSTRAP_PKGS[@]}")
+  if [[ "$HOST" == pc ]]; then
+    # setfacl for the games disk and the VM directories.
+    HOST_PACSTRAP_PKGS+=(acl)
+  fi
+  HOST_PACSTRAP_PKGS+=("${UCODE}-ucode")
+  # The single pacman transaction in 01-post-chroot.sh.
+  HOST_CHROOT_PKGS=("${COMMON_PKGS[@]}" "${GPU_PKGS[@]}" "${POWER_PKGS[@]}" "${TIMESYNC_PKGS[@]}" "${EXTRA_PKGS[@]}")
+  if [[ "$GAMING" == 1 ]]; then
+    HOST_CHROOT_PKGS+=("${GAMING_PKGS[@]}")
+  fi
+}
+
+# Add the multilib repository to a pacman.conf that does not have it yet.
+enable_multilib() {
+  local conf=$1
+  if ! pacman-conf --config "$conf" --repo-list | grep -Fx multilib > /dev/null; then
+    cat >> "$conf" <<'EOF'
+
+[multilib]
+Include = /etc/pacman.d/mirrorlist
+EOF
+  fi
+}
+
 # Keep managed entries in sync when retrying or changing the live ISO profile.
 add_cache_server() {
   local conf=$1 mode=${2:-static} tmp

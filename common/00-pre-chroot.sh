@@ -52,12 +52,11 @@ require_tools timedatectl nvme python3 jq sgdisk cryptsetup pvcreate vgcreate \
   lvcreate lvreduce mkfs.ext4 mkfs.fat mkswap reflector pacstrap genfstab \
   arch-chroot lsblk udevadm partprobe loadkeys numfmt findmnt vgs blkid
 require_vars KEYMAP USERNAME VG_NAME TIMEZONE CACHE_SERVER REFLECTOR_COUNTRIES \
-  SANITIZE_TIMEOUT PACSTRAP_PKGS HOSTNAME SWAP_SIZE ROOT_SIZE UCODE
+  SANITIZE_TIMEOUT PACSTRAP_PKGS COMMON_PKGS GAMING GAMING_PKGS EXTRA_PKGS \
+  AUR_PKGS HOSTNAME SWAP_SIZE ROOT_SIZE UCODE GPU TIMESYNC POWER
 
-case "$UCODE" in
-  amd|intel) ;;
-  *) die "Unknown UCODE '$UCODE' (expected amd or intel)." ;;
-esac
+# Also rejects unknown values of the host switches before any disk is erased.
+resolve_host_settings
 
 verbose "Installing host '$HOST' ($HOSTNAME)."
 
@@ -224,7 +223,6 @@ if [[ "$HOST" == pc ]]; then
   check_games_disk "$GAMES_DISK" "$TARGET_DISK"
   disks+=("$GAMES_DISK")
   role[$GAMES_DISK]=games
-  PACSTRAP_PKGS+=(acl)
 fi
 for disk in "${disks[@]}"; do
   seq[$disk]=$(cat "/sys/class/block/${disk##*/}/diskseq")
@@ -339,7 +337,7 @@ verbose "Refreshing package databases..."
 run pacman -Syy
 
 verbose "Installing the base system with pacstrap..."
-run pacstrap -K /mnt "${PACSTRAP_PKGS[@]}" "${UCODE}-ucode"
+run pacstrap -K /mnt "${HOST_PACSTRAP_PKGS[@]}"
 
 # The header backup protects against a damaged header only once it is copied
 # off this disk. The end of the installation reminds you of that.

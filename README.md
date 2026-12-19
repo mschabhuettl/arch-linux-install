@@ -227,6 +227,7 @@ Per-host switches in `hosts/<host>.env`:
 | `MODULES_EXTRA` | Extra initramfs modules (e.g. NIC drivers)           |
 | `GAMING`        | Enable multilib, the shared gaming tools and the GameMode group |
 | `EXTRA_PKGS`    | Host-only packages, same transaction as the rest     |
+| `AUR_PKGS`      | AUR packages, built with yay (`pc` and `nb`)         |
 | `CMDLINE_EXTRA` | Appended to the kernel command line                  |
 
 Shared constants (user name, VG name, timezone, cache server, package sets)
