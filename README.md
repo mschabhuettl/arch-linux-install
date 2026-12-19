@@ -15,7 +15,8 @@ Prepare the firmware as described under [Secure Boot](#secure-boot) before start
 ```
 common/00-pre-chroot.sh            live ISO part: erase, partition, LUKS+LVM, pacstrap
 common/01-post-chroot.sh           chroot part: system config, packages, services, user
-common/lib.sh                      shared helpers (logging, run, cache server, UKI, boot entries)
+common/preflight.sh                checks packages, AUR and Oh My Zsh before any disk is erased
+common/lib.sh                      shared helpers (logging, run, host settings, cache server, UKI, DKMS, boot entries)
 common/defaults.env                shared constants and package sets
 common/secure-boot.sh              Secure Boot check, signing and key enrollment (pc, nb)
 common/games-drive.sh              encrypted games disk of the desktop
@@ -38,6 +39,15 @@ tests/                             shell tests, also run by CI
 
 `00-pre-chroot.sh` (run from the Arch live ISO):
 
+- Run the preflight before the first disk prompt. `common/preflight.sh`
+  checks what the installation needs from outside this repository: pacman
+  must resolve every package of `pacstrap` and of the chroot transaction, the
+  AUR must have yay and every package in `AUR_PKGS`, and Oh My Zsh must still
+  serve its installer, the `plugins=(git)` line of its template and every
+  plugin of the list. It reports all problems at once and changes nothing. It
+  downloads the package databases into a temporary directory and leaves those
+  of the system alone, so it also runs on an installed system, for example
+  before a reinstall: `sudo bash common/preflight.sh pc`.
 - Apply the console keymap before passwords. Select the disks by role, check
   their size and usage, and confirm the complete plan with model and serial.
   Press Enter at each drive prompt to run the full four-step erase on that drive:
@@ -463,21 +473,33 @@ in the VM tree. Check the result after boot with `virsh pool-list --all --detail
 
 ## Tests
 
-The scripts in `tests/` check the boot, Secure Boot, firmware entry, package
-cache and NAS identity helpers without touching the machine. The cache
-selection test replaces ip, nmcli and the NAS check with stubs. Run them with
+The scripts in `tests/` check the host settings, the preflight, the boot,
+Secure Boot, firmware entry, DKMS, package cache and NAS identity helpers
+without touching the machine. The cache selection test replaces ip, nmcli and
+the NAS check with stubs. The preflight test replaces pacman with a stub and
+the AUR and Oh My Zsh with a local web server. The DKMS test runs the real
+dkms on a module tree in a temporary directory. Run them with
 `for test in tests/*.sh; do bash "$test"; done`. They need openssh, jq,
-openssl, diffutils, python-paramiko and zsh. Tests for key types that the local OpenSSH
-cannot create are skipped. GitHub Actions runs shellcheck and these tests in
-an Arch Linux container on every push to main and every pull request.
+openssl, diffutils, python-paramiko, zsh and curl. Tests for key types that the
+local OpenSSH cannot create are skipped, and so is the DKMS test without dkms.
+
+GitHub Actions runs shellcheck and these tests in an Arch Linux container on
+every push to main and every pull request. A second job runs the preflight
+for all three hosts against the real Arch repositories, the AUR and Oh My
+Zsh. Both jobs also run every Monday, so a package that left the repositories
+or the AUR, or a change in Oh My Zsh, shows up as a failed run before the
+next installation. GitHub disables the schedule of a public repository after
+60 days without activity. The weekly run therefore enables its own workflow
+again.
 
 ## Notes
 
 - pacman runs interactively by design; answer its prompts.
-- Every error stops the installation. pacman only prints errors of its
-  hooks and continues, so the installer checks their results itself: the
+- Every error stops the installation. The preflight finds what can be
+  known in advance before any disk is erased. pacman only prints errors of
+  its hooks and continues, so the installer checks their results itself: the
   UKIs must exist and contain their modules, and DKMS must have installed
-  every module for each kernel with headers.
+  every module with sources in `/usr/src` for each kernel with headers.
 - `01-post-chroot.sh` is not idempotent. If it fails mid-run, fix the issue
   and continue manually via `arch-chroot -S /mnt` (the staged files are kept at
   `/mnt/root/install` in that case).
