@@ -48,7 +48,7 @@ zshrc="$home/.zshrc"
 [[ ! -s $work/err ]] || fail "unexpected warning: $(<"$work/err")"
 diff -u <(grep -vx 'plugins=(git)' "$template") <(sed '/^plugins=($/,/^)$/d' "$zshrc") ||
   fail 'the rest of the template changed'
-# zsh parses the list, including its comments, as oh-my-zsh.sh would.
+# zsh parses the list as oh-my-zsh.sh would.
 block=$(sed -n '/^plugins=($/,/^)$/p' "$zshrc")
 # shellcheck disable=SC2016 # zsh expands $plugins
 mapfile -t plugins < <(zsh -fc "$block"$'\n''print -rl -- $plugins')
@@ -90,3 +90,12 @@ sed -i 's/^plugins=(git)$/plugins=(git z)/' "$template"
 run_setup 1
 grep -Fq 'has no plugins=(git) line' "$work/err" || fail 'no warning for a changed template'
 cmp -s "$home/.zshrc" "$template" || fail 'a changed template was modified'
+
+# For preflight.sh, the script lists the plugins that Oh My Zsh must ship: the
+# written list without the two packaged plugins. This changes nothing.
+new_home list
+listed=$(HOME="$home" bash "$script" --list-omz-plugins)
+expected=$(printf '%s\n' "${plugins[@]}" | grep -vx -e zsh-autosuggestions -e zsh-syntax-highlighting)
+[[ $listed == "$expected" ]] || fail "unexpected Oh My Zsh plugins: $listed"
+[[ $(wc -l <<< "$listed") == $(( ${#plugins[@]} - 2 )) ]] || fail 'the packaged plugins are not left out'
+[[ ! -e $home/.zshrc && ! -e $home/.oh-my-zsh/custom/themes ]] || fail 'listing the plugins changed the home'

@@ -10,26 +10,13 @@
 # wrappers and a link let Oh My Zsh load them from plugins=(...) and
 # ZSH_THEME="powerlevel10k/powerlevel10k".
 set -euo pipefail
-cd "$HOME"
-result=0
-fresh=true
-if [[ -e .zshrc || -L .zshrc ]]; then
-  fresh=false
-fi
-if [[ ! -f .oh-my-zsh/oh-my-zsh.sh || ! -e .oh-my-zsh/.git ]]; then
-  installer=$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)
-  ZDOTDIR="$HOME" ZSH="$HOME/.oh-my-zsh" sh -c "$installer" "" --unattended --keep-zshrc
-elif [[ ! -e .zshrc && ! -L .zshrc ]]; then
-  # Older installs cloned the framework without creating a startup file.
-  cp .oh-my-zsh/templates/zshrc.zsh-template .zshrc
-fi
 
 # The plugins of the personal profiles replace plugins=(git) of an unchanged
 # template. A .zshrc of your own stays as it is, and so does the theme.
 # zsh-syntax-highlighting must come last, except for history-substring-search,
 # whose README asks to load it after zsh-syntax-highlighting. Oh My Zsh ships
 # both history plugins.
-plugin_list='plugins=(
+plugins=(
   archlinux
   colored-man-pages
   command-not-found
@@ -56,13 +43,41 @@ plugin_list='plugins=(
   zsh-autosuggestions
   zsh-syntax-highlighting
   history-substring-search
-)'
+)
+# These come from Arch packages and get a one-line wrapper below. Oh My Zsh
+# ships all other plugins.
+packaged_plugins=(zsh-autosuggestions zsh-syntax-highlighting)
+
+if [[ ${1:-} == --list-omz-plugins ]]; then
+  # For preflight.sh, which checks that Oh My Zsh still ships these plugins.
+  for plugin in "${plugins[@]}"; do
+    [[ " ${packaged_plugins[*]} " == *" $plugin "* ]] || printf '%s\n' "$plugin"
+  done
+  exit 0
+fi
+
+cd "$HOME"
+result=0
+fresh=true
+if [[ -e .zshrc || -L .zshrc ]]; then
+  fresh=false
+fi
+if [[ ! -f .oh-my-zsh/oh-my-zsh.sh || ! -e .oh-my-zsh/.git ]]; then
+  installer=$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)
+  ZDOTDIR="$HOME" ZSH="$HOME/.oh-my-zsh" sh -c "$installer" "" --unattended --keep-zshrc
+elif [[ ! -e .zshrc && ! -L .zshrc ]]; then
+  # Older installs cloned the framework without creating a startup file.
+  cp .oh-my-zsh/templates/zshrc.zsh-template .zshrc
+fi
+
 if [[ -f .zshrc && ! -L .zshrc ]] && grep -qx 'plugins=(git)' .zshrc; then
   tmp=$(mktemp .zshrc.XXXXXX)
   trap 'rm -f -- "$tmp"' EXIT
   while IFS= read -r line || [[ -n $line ]]; do
     if [[ $line == 'plugins=(git)' ]]; then
-      printf '%s\n' "$plugin_list"
+      printf 'plugins=(\n'
+      printf '  %s\n' "${plugins[@]}"
+      printf ')\n'
     else
       printf '%s\n' "$line"
     fi
@@ -76,7 +91,7 @@ elif "$fresh"; then
 fi
 
 custom=.oh-my-zsh/custom
-for plugin in zsh-autosuggestions zsh-syntax-highlighting; do
+for plugin in "${packaged_plugins[@]}"; do
   script=/usr/share/zsh/plugins/$plugin/$plugin.zsh
   dir=$custom/plugins/$plugin
   # Leave an existing checkout of the plugin from an earlier setup in place.

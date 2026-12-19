@@ -77,6 +77,12 @@ run loadkeys "$KEYMAP"
 run timedatectl set-timezone "$TIMEZONE"
 run timedatectl set-ntp true
 
+# --- preflight ---------------------------------------------------------------
+# Every later error stops the installation, some of them only in the chroot.
+# Check what can be checked from outside while the disks are still untouched:
+# all repository and AUR packages and the Oh My Zsh files the setup relies on.
+run bash "$SCRIPT_DIR/preflight.sh" "$HOST"
+
 # --- secure erase ------------------------------------------------------------
 # nvme-cli 3 groups Identify and Get Log subcommands into plugins.
 if nvme id version >/dev/null 2>&1; then
