@@ -221,6 +221,57 @@ editor   no
 EOF
 }
 
+# Print "name/version" of the DKMS module that a dkms.conf describes.
+dkms_module_id() (
+  set +eu
+  # dkms.conf is a shell fragment, and dkms reads it the same way.
+  # shellcheck source=/dev/null
+  source "$1" > /dev/null 2>&1
+  [[ -n "$PACKAGE_NAME" && -n "$PACKAGE_VERSION" ]] || exit 1
+  printf '%s/%s\n' "$PACKAGE_NAME" "$PACKAGE_VERSION"
+)
+
+# pacman only prints errors of its hooks and continues. Check that DKMS
+# installed every module with sources in SOURCE_TREE for every kernel that has
+# headers in MODULES_DIR. The module list comes from the sources, so a module
+# that DKMS never registered counts as missing too.
+check_dkms_modules() {
+  local source_tree=${1:-/usr/src} modules_dir=${2:-/usr/lib/modules}
+  local conf build kver module line installed result=0
+  local -a modules=() kernels=()
+  for conf in "$source_tree"/*/dkms.conf; do
+    [[ -f "$conf" ]] || continue
+    if module=$(dkms_module_id "$conf"); then
+      modules+=("$module")
+    else
+      error_message "Cannot read the module name and version from $conf."
+      result=1
+    fi
+  done
+  for build in "$modules_dir"/*/build; do
+    [[ -e "$build" ]] || continue
+    kver=${build%/build}
+    kernels+=("${kver##*/}")
+  done
+  for module in "${modules[@]}"; do
+    for kver in "${kernels[@]}"; do
+      # dkms prints "name/version, kernel, arch: installed", possibly with a
+      # note after it, or "name/version: added" without a build for the kernel.
+      installed=false
+      while IFS= read -r line; do
+        if [[ "$line" == "$module, $kver, "*': installed'* ]]; then
+          installed=true
+        fi
+      done < <(dkms status "$module" -k "$kver" 2> /dev/null)
+      if ! "$installed"; then
+        error_message "DKMS did not install $module for kernel $kver."
+        result=1
+      fi
+    done
+  done
+  return "$result"
+}
+
 firmware_has_loader() {
   LC_ALL=C awk -v uuid="$1" -v registered="$2" '
     /^BootOrder:/ { order = tolower($2) }

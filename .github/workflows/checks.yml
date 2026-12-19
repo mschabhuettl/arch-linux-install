@@ -13,11 +13,11 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     # The same Arch packages as on the installed machines: OpenSSH with hybrid
-    # post-quantum host keys and python-paramiko with python-cryptography.
+    # post-quantum host keys, python-paramiko with python-cryptography and dkms.
     container: archlinux:latest
     steps:
       - name: Install tools from the Arch repositories
-        run: pacman -Syu --noconfirm --needed git shellcheck openssh python-paramiko jq openssl diffutils zsh
+        run: pacman -Syu --noconfirm --needed git shellcheck openssh python-paramiko jq openssl diffutils zsh dkms
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

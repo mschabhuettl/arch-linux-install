@@ -150,21 +150,9 @@ for kernel in "${UKI_KERNELS[@]}"; do
   run rm -f -- "/boot/initramfs-$kernel.img" "/boot/initramfs-$kernel-fallback.img"
 done
 # pacman only prints errors of its hooks. Missing NVIDIA modules already stop
-# mkinitcpio above, but others such as VirtualBox's would go unnoticed. Check
-# each DKMS module for each kernel with headers.
+# mkinitcpio above, but others such as VirtualBox's would go unnoticed.
 if command -v dkms > /dev/null; then
-  mapfile -t dkms_modules < <(dkms status | awk -F'[,:]' 'NF { print $1 }' | sort -u)
-  for build in /usr/lib/modules/*/build; do
-    [[ -e "$build" ]] || continue
-    kver=${build%/build}
-    kver=${kver##*/}
-    for module in "${dkms_modules[@]}"; do
-      dkms_state=$(dkms status "$module" -k "$kver" 2>&1) || true
-      if [[ "$dkms_state" != *': installed'* ]]; then
-        die "DKMS did not install $module for kernel $kver. Check it with: dkms status"
-      fi
-    done
-  done
+  check_dkms_modules || die "DKMS did not install every module. Check it with: dkms status"
 fi
 
 # --- services ----------------------------------------------------------------
