@@ -1,0 +1,31 @@
+#!/usr/bin/expect -f
+# answers.exp LOGFILE COMMAND... - run the installer and type the answers a
+# person would give: the first NVMe disk as system disk, the second as games
+# disk, no hardware erase (QEMU's NVMe device cannot do it), ERASE, the
+# password from the environment wherever one is asked, and Enter for
+# everything else, which takes the default of pacman and yay.
+set logfile [lindex $argv 0]
+log_file -noappend $logfile
+set password $env(PASSWORD)
+set timeout 2700
+match_max 200000
+proc answer {text} {
+  send -- "$text\r"
+}
+spawn {*}[lrange $argv 1 end]
+expect {
+  -ex "System NVMe namespace: " { answer /dev/nvme0n1; exp_continue }
+  -ex "Separate games NVMe namespace: " { answer /dev/nvme1n1; exp_continue }
+  -re {Four-step hardware erase for [a-z]+ disk [^ ]+\? \[Y/n\] } { answer n; exp_continue }
+  -ex "Type ERASE to confirm this plan: " { answer ERASE; exp_continue }
+  -re {Enter passphrase for [^ ]+: } { answer $password; exp_continue }
+  -ex "Verify passphrase: " { answer $password; exp_continue }
+  -re {(New|Retype new) password: (\x1b\[\?25[hl])*$} { answer $password; exp_continue }
+  -re {\[sudo\] password for [a-z]+: (\x1b\[\?25[hl])*$} { answer $password; exp_continue }
+  -ex "Unmount /mnt and power off now? \[Y/n\] " { answer n; exp_continue }
+  -re {(\? \[[Yy]/[Nn]\]|\(default=[a-z0-9]+\):|later\):|both\):|==>) (\x1b\[\?25[hl])*$} { answer ""; exp_continue }
+  timeout { send_log "\nanswers.exp: no output for $timeout seconds\n"; exit 2 }
+  eof
+}
+catch wait result
+exit [lindex $result 3]

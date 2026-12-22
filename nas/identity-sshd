@@ -1,0 +1,67 @@
+#!/bin/bash
+# OpenSSH server whose only job is to prove the NAS's identity to
+# common/verify-nas-host-key with a hybrid post-quantum host key. Nobody can
+# log in. nas/compose.yaml runs it in an Arch Linux container with this
+# directory mounted at /srv, so the host keys survive container updates.
+set -euo pipefail
+dir=${IDENTITY_DIR:-/srv}
+port=${IDENTITY_PORT:-2222}
+
+if ! command -v sshd >/dev/null; then
+  # First start of a new container: install the current OpenSSH from Arch.
+  if [[ ! -s /etc/pacman.d/gnupg/pubring.gpg ]]; then
+    pacman-key --init
+    pacman-key --populate archlinux
+  fi
+  pacman -Syu --noconfirm --needed openssh
+fi
+
+# Strongest first. A type this OpenSSH does not know yet is skipped and gets
+# its key on the first start after an update that adds it.
+install -d -m 700 "$dir/keys"
+algorithms=()
+host_keys=()
+for type in mldsa87-p384 mldsa44-ed25519; do
+  key=$dir/keys/ssh_host_${type//-/_}_key
+  [[ -s $key ]] || ssh-keygen -q -t "$type" -N '' -C nas-identity -f "$key" 2>/dev/null || true
+  # Also prints the fingerprint to enroll into the container log.
+  if ssh-keygen -E sha256 -lf "$key.pub" 2>/dev/null; then
+    algorithms+=("ssh-$type")
+    host_keys+=("HostKey $key")
+  fi
+done
+if (( ${#algorithms[@]} == 0 )); then
+  echo 'This OpenSSH supports no hybrid post-quantum host key.' >&2
+  exit 1
+fi
+
+config=$dir/sshd_config
+{
+  echo '# Written by identity-sshd on every start. Edits are overwritten.'
+  echo "Port $port"
+  printf '%s\n' "${host_keys[@]}"
+  echo "HostKeyAlgorithms $(IFS=,; echo "${algorithms[*]}")"
+  cat <<'EOF'
+# Identity only: every authentication method is off and every user is denied.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication no
+AuthorizedKeysFile none
+PermitRootLogin no
+DenyUsers *
+MaxAuthTries 1
+LoginGraceTime 10s
+DisableForwarding yes
+PermitTTY no
+PermitUserRC no
+# The NAS check disconnects right after the key exchange. sshd would count
+# that as "noauth" and soon refuse the checking machine.
+PerSourcePenalties noauth:0
+PidFile none
+LogLevel ERROR
+EOF
+} > "$config"
+
+sshd=$(command -v sshd)
+"$sshd" -t -f "$config"
+exec "$sshd" -D -e -f "$config"

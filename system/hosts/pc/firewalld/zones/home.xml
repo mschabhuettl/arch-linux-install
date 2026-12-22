@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<zone>
+  <short>Home</short>
+  <interface name="bridge0"/>
+  <service name="ssh"/>
+  <service name="mdns"/>
+  <forward/>
+</zone>

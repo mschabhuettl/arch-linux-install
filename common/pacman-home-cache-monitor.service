@@ -1,0 +1,14 @@
+[Unit]
+Description=Refresh the home package cache on IPv4 routing changes
+After=NetworkManager.service
+ConditionPathExists=/etc/pacman.d/home-network-cache/transfer-server
+ConditionPathIsSymbolicLink=/etc/pacman.d/home-network-cache/default/cache.conf
+
+[Service]
+ExecStart=/usr/local/libexec/pacman-home-cache-monitor
+ExecStopPost=/usr/local/sbin/pacman-home-cache monitor pre-down
+Restart=on-failure
+RestartSec=2s
+
+[Install]
+WantedBy=multi-user.target
